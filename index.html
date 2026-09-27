@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- MG Fishery Contra System v20260910225007 -->
+<!-- MG Fishery Contra System v20260927105928 -->
 <html lang="zh">
 <head>
 <meta charset="UTF-8">
@@ -10,7 +10,7 @@
 /* Auto-update: on open, compare this build to the live ver.txt; if newer, reload with a
    cache-busting query (works even when the tablet cached the old HTML). Safe: reloads at most
    once per version per session; offline / dev (DEV) is a no-op. Deploy stamps __APP_VER__+ver.txt. */
-window.__APP_VER__ = '20260910225007';  /*BUILD*/
+window.__APP_VER__ = '20260927105928';  /*BUILD*/
 (function(){
   try{
     var cur = window.__APP_VER__;
@@ -294,7 +294,6 @@ body.light .contra-table tr.overpaid td{background:rgba(234,108,26,.18)}
 @media (pointer: coarse), (max-width: 1024px){
   .qa-btn{font-size:13px;padding:8px 12px;min-height:38px;border-radius:6px}
 }
-body.simple-mode .qa-btn{font-size:14px;padding:10px 14px;min-height:44px;border-radius:8px}
 .qa-btn:hover{color:var(--text);border-color:var(--accent);background:rgba(0,200,240,.1)}
 .qa-btn.qa-yes:hover{color:var(--green);border-color:var(--green);background:rgba(0,212,144,.1)}
 .qa-btn.qa-act:hover{color:var(--mbb);border-color:var(--mbb);background:rgba(77,158,255,.1)}
@@ -435,56 +434,9 @@ body.batch-mode .batch-only-col{display:table-cell}
 body.batch-mode .contra-table tbody tr{cursor:pointer}
 body.batch-mode .contra-table tr.batch-selected td{background:rgba(0,212,144,.18)!important;box-shadow:inset 3px 0 0 var(--green)}
 body.batch-mode .contra-table .row-sel{width:22px;height:22px}
-/* Simple mode — large fonts + hide all dangerous controls */
-body.simple-mode .batch-cb,
-body.simple-mode .row-sel,
-body.simple-mode #simple-undo-btn.has-undo{display:flex!important;align-items:center;justify-content:center}
-body:not(.simple-mode) #simple-undo-btn{display:none!important}
-body.simple-mode #btn-undo,
-body.simple-mode #btn-redo,
-body.simple-mode #btn-cd-tb,
-body.simple-mode .qa-btn,
-body.simple-mode .del-btn,
-body.simple-mode .edit-btn,
-body.simple-mode #batch-bar,
-body.simple-mode #btn-clear,
-body.simple-mode #btn-cd,
-body.simple-mode #btn-mobile,
-body.simple-mode #btn-recovery,
-body.simple-mode #btn-shortcut,
-body.simple-mode #btn-save-as
-{ display:none!important }
-body.simple-mode #topbar-left .tb-btn.red,
-body.simple-mode #topbar-left .tb-btn.yellow
-{ display:none!important }
-/* Large fonts in simple mode */
-body.simple-mode .acct{font-size:18px!important;font-weight:700!important;color:var(--text)!important;letter-spacing:.5px}
-body.simple-mode .contra-table td{font-size:18px!important;padding:14px 10px!important}
-body.simple-mode .contra-table th{font-size:14px!important;padding:10px}
-body.simple-mode .contra-table .num{font-size:20px!important;font-weight:700}
-body.simple-mode .alloc-input{font-size:20px!important;height:42px;padding:8px 10px}
-body.simple-mode .bank-label{font-size:20px!important}
-body.simple-mode .bank-total-rm{font-size:18px!important;font-weight:700}
-body.simple-mode .bank-unalloc{font-size:14px!important}
-body.simple-mode #grand-total-bar{padding:14px 16px;gap:18px}
-body.simple-mode .gt-value{font-size:20px!important;font-weight:700}
-body.simple-mode .gt-label{font-size:13px!important}
-body.simple-mode #btn-add{font-size:18px!important;padding:14px 28px!important;font-weight:700}
-body.simple-mode #btn-save{font-size:18px!important;padding:14px 28px!important;font-weight:700;min-width:130px}
-body.simple-mode .modal-content{font-size:18px}
-body.simple-mode .modal-content button{font-size:17px;padding:14px 22px;min-height:50px}
-body.simple-mode .modal-content input,
-body.simple-mode .modal-content select{font-size:18px;padding:12px;min-height:48px}
-body.simple-mode .chip{font-size:16px;padding:10px 18px;min-height:42px}
-body.simple-mode .owner-chip{font-size:17px;padding:12px 20px;min-height:46px}
-body.simple-mode .total-row td{font-size:18px!important;font-weight:700;padding:12px 10px}
 /* Save button visual states */
 #btn-save.unsaved-warn{background:var(--orange)!important;color:#fff!important;box-shadow:0 0 0 3px rgba(255,140,42,.3)}
 #btn-save.saved-ok{background:var(--green)!important;color:#fff!important}
-@keyframes savePulse{0%,100%{box-shadow:0 0 0 3px rgba(255,140,42,.3)}50%{box-shadow:0 0 0 6px rgba(255,140,42,.5)}}
-body.simple-mode #btn-save.unsaved-warn{animation:savePulse 1.6s ease-in-out infinite}
-/* Long-press progress ring on simple-toggle */
-#simple-toggle.holding{position:relative;background:linear-gradient(90deg, var(--accent) var(--hold-pct,0%), var(--surface2) var(--hold-pct,0%))!important;color:#fff!important}
 /* Login required overlay */
 #login-required-overlay{
   position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;
@@ -505,15 +457,6 @@ body.simple-mode #btn-save.unsaved-warn{animation:savePulse 1.6s ease-in-out inf
   position:sticky;top:0;z-index:300
 }
 #offline-banner.show{display:block}
-#simple-toggle{
-  font-size:11px;padding:5px 10px;border-radius:5px;cursor:pointer;
-  font-family:'IBM Plex Mono',monospace;font-weight:700;
-  border:1.5px solid var(--border2);background:var(--surface2);
-  color:var(--text2);transition:all .15s;flex-shrink:0;
-}
-#simple-toggle.active{
-  background:var(--yellow);border-color:var(--yellow);color:#000;
-}
 .batch-bar{
   display:none;position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
   background:var(--surface);border:1.5px solid var(--accent);border-radius:10px;
@@ -585,12 +528,6 @@ body.fs-lg .alloc-input{font-size:14px}
 </style>
 </head>
 <body>
-<!-- Simple-mode floating undo button (bottom-right) -->
-<button id="simple-undo-btn" onclick="undoEntry()"
-  style="display:none;position:fixed;bottom:24px;right:24px;z-index:8000;
-  width:60px;height:60px;border-radius:50%;background:var(--orange);color:#fff;
-  border:none;box-shadow:0 6px 20px rgba(0,0,0,.4);font-size:24px;cursor:pointer;
-  font-weight:700;line-height:1">↶</button>
 
 <!-- Offline warning banner (red, top of page) -->
 <div id="offline-banner">⚠️ 网络已断开 — 请检查 WiFi 后再继续录入</div>
@@ -646,7 +583,6 @@ body.fs-lg .alloc-input{font-size:14px}
 
   <!-- Right: add + settings -->
   <div id="topbar-right">
-    <button id="simple-toggle" onclick="toggleSimpleMode()" title="简易模式">简</button>
     <!-- Settings gear (simplified) -->
     <div id="settings-wrap">
       <button class="tb-btn icon" onclick="toggleSettings()" id="btn-settings" title="Settings">⚙️</button>
@@ -1702,35 +1638,50 @@ function _bootIntegrityV1(){
       }
     } catch(e){}
     // 3) history checksum verification (only where stamped).
-    // A mismatch is USUALLY benign: a cross-device sync union-merged that day's chart and left the
-    // pre-merge checksum behind (see _mergeChartPair). If the entries are still a valid, non-empty
-    // array of well-formed rows, treat the stored chk as stale → re-stamp it quietly (breadcrumb in
-    // the op-log) instead of crying wolf every login. Only ALARM when the data itself looks damaged:
-    // entries missing / not an array / all rows gone / malformed rows.
+    // A checksum mismatch is almost never data loss: cross-device merges / normalisation / old builds
+    // change a day's rows without re-stamping, and OLD-FORMAT rows (the app's first days, e.g. 18/4,
+    // predate _id entirely and may hold string amounts) are not "damage" either. So a mismatch on an
+    // otherwise readable chart just re-stamps the checksum quietly (kept in mg_integrity_log).
+    // Only three UNMISTAKABLE signatures count as real corruption: entries not an array / a null or
+    // non-object row inside it / the checksum recorded rows but now none are left. Even those show a
+    // NON-blocking notice, once per distinct finding (mg_integrity_seen) — never a login-blocking alert.
     try {
       var bad=[], healed=[], chartsNow=(JSON.parse(localStorage.getItem(CHARTS_KEY)||'[]')||[]), mutated=false;
+      var seenSigs = (function(){ try{ return JSON.parse(localStorage.getItem('mg_integrity_seen')||'{}')||{}; }catch(_){ return {}; } })();
+      var newBad=[];
       chartsNow.forEach(function(c){
         if(!c || !c.chk || _chartDay(c)===_dayKey()) return;
-        var arr = c.entries;
-        var damaged = !Array.isArray(arr) ||
-                      (c.chk.n>0 && arr.length===0) ||
-                      !arr.every(function(e){ return e && typeof e==='object' && e._id && isFinite((e.rmAmount!=null?e.rmAmount:e.amount)||0); });
-        if(!damaged){
+        var arr=c.entries, day=_chartDay(c), label=c.name||day, kind=null;
+        if(!Array.isArray(arr)) kind='not_array';
+        else if(arr.some(function(e){ return !e || typeof e!=='object'; })) kind='bad_rows';
+        else if(c.chk.n>0 && arr.length===0) kind='all_gone';
+        if(!kind){
           var k=_chartChk(arr);
-          if(k.n!==c.chk.n || k.s!==c.chk.s){ c.chk=k; mutated=true; healed.push(c.name||_chartDay(c)); }
+          if(k.n!==c.chk.n || k.s!==c.chk.s){
+            _integrityLog(day,'stale_restamp','现有'+k.n+'条(原盖章'+c.chk.n+'条)');
+            c.chk=k; mutated=true; healed.push(label);
+          }
           return;
         }
-        var kn = Array.isArray(arr) ? _chartChk(arr).n : 0;
-        bad.push((c.name||_chartDay(c))+'（现有记录 '+kn+' 条 / 校验和记录应有 '+c.chk.n+' 条）');
+        var kn = Array.isArray(arr) ? arr.length : 0;
+        var msg = label+'（现有记录 '+kn+' 条 / 校验和记录应有 '+c.chk.n+' 条）';
+        bad.push(msg);
+        var sig = day+'|'+kind+'|'+kn+'|'+c.chk.n;
+        if(!seenSigs[sig]){ seenSigs[sig]=Date.now(); newBad.push(msg); _integrityLog(day,kind,msg); }
       });
       if(mutated){
         if(typeof safeSetItem==='function') safeSetItem(CHARTS_KEY, JSON.stringify(chartsNow));
         else localStorage.setItem(CHARTS_KEY, JSON.stringify(chartsNow));
         if(typeof _logOp==='function') _logOp('system','boot_check·历史表校验和过期，已按现有数据重新盖章：'+healed.join('、'));
       }
-      if(bad.length){
-        problems.push('历史表校验和不符: '+bad.join(', '));
-        try { alert('⚠️ 数据体检发现历史表可能损坏：\n'+bad.join('\n')+'\n\n请到「历史」核对该日数据（可从备份/Excel恢复）。'); } catch(e){}
+      if(newBad.length){
+        try{ localStorage.setItem('mg_integrity_seen', JSON.stringify(seenSigs)); }catch(_){}
+        problems.push('历史表结构异常: '+newBad.join(', '));
+        try {
+          var m='⚠️ 体检发现历史表可能异常：'+newBad.join('；')+'。请到「历史」核对（可从备份/Excel恢复）';
+          if(typeof _showActionToast==='function') _showActionToast(m,'查看历史',function(){ try{ openHistory(); }catch(_){} },20000);
+          else if(typeof _showWarnToast==='function') _showWarnToast(m);
+        } catch(e){}
       }
     } catch(e){}
     if(problems.length && typeof _logOp==='function') _logOp('system','boot_check·发现:'+problems.join(';'));
@@ -3119,17 +3070,7 @@ function redoEntry(){
   saveEntries(true);
   renderAll(); updateUndoBtns();
 }
-function _updateSimpleUndoBtn(){
-  var btn = document.getElementById('simple-undo-btn');
-  if(!btn) return;
-  if(undoStack && undoStack.length > 0){
-    btn.classList.add('has-undo');
-  } else {
-    btn.classList.remove('has-undo');
-  }
-}
 function updateUndoBtns(){
-  if(typeof _updateSimpleUndoBtn === 'function') _updateSimpleUndoBtn();
   const u=document.getElementById('btn-undo');
   const r=document.getElementById('btn-redo');
   if(u){
@@ -3151,8 +3092,27 @@ function updateUndoBtns(){
 // always finds the same data in the bound chart. Lightweight (no per-call snapshot).
 // Chart checksum {n:rows, s:Σamount(分)} — stamped on every persist, verified at boot. Catches
 // silent corruption (a truncated write, a bad merge) the moment it happens, not days later.
+// Persistent record of every boot-integrity finding (quiet re-stamps + real anomalies), so "how many
+// times has this happened, and on which day" is answerable from data instead of memory. Capped.
+function _integrityLog(day, kind, detail){
+  try{
+    var L = JSON.parse(localStorage.getItem('mg_integrity_log')||'[]')||[];
+    L.push({ ts:Date.now(), day:day, kind:kind, detail:String(detail||'').slice(0,120), dev:(typeof _deviceTag!=='undefined'?_deviceTag:'?') });
+    if(L.length>80) L = L.slice(-80);
+    localStorage.setItem('mg_integrity_log', JSON.stringify(L));
+  }catch(e){}
+}
 function _chartChk(list){
-  var sum=0; (list||[]).forEach(function(e){ if(e) sum += Math.round(((e.rmAmount!=null?e.rmAmount:e.amount)||0)*100); });
+  // Tolerant amount parse: legacy/imported rows can carry "1,200.00" strings or junk. The old
+  // `x*100` made those NaN → the checksum could NEVER match (NaN!==NaN, and NaN saves as null),
+  // so that day was flagged every login forever. Coerce to a finite number instead.
+  var sum=0; (list||[]).forEach(function(e){
+    if(!e) return;
+    var v = (e.rmAmount!=null ? e.rmAmount : e.amount);
+    if(typeof v!=='number') v = parseFloat(String(v==null?'':v).replace(/,/g,''));
+    if(!isFinite(v)) v = 0;
+    sum += Math.round(v*100);
+  });
   return { n:(list||[]).length, s:sum };
 }
 function _persistCurrentChart(){
@@ -7598,7 +7558,7 @@ function exportPDF(printMode, srcEntries, dateLabel){
   const gRM=srcE.filter(e=>e.group!=='RP').reduce((s,e)=>s+(e.rmAmount||0),0);
   const win=window.open('','_blank');
   win.document.write(`<!DOCTYPE html>
-<!-- MG Fishery Contra System v20260910225007 --><html><head><meta charset="UTF-8"><title>Contra ${ds}</title>
+<!-- MG Fishery Contra System v20260927105928 --><html><head><meta charset="UTF-8"><title>Contra ${ds}</title>
 <style>
 body{font-family:Arial,sans-serif;font-size:9pt;margin:12px;color:#000}
 h3{font-size:12pt;margin-bottom:2px}
@@ -7860,8 +7820,6 @@ function handleImport(file){
 // ======================================================
 // SIDEBAR
 // ======================================================
-// ── Simple mode ──
-var _simpleMode = localStorage.getItem('mg_simple_mode')==='1';
 // ── Table search ──
 var _tableSearchActive = false;
 function openTableSearch(){
@@ -7943,79 +7901,6 @@ document.addEventListener('keydown', function(e){
     closeTableSearch();
   }
 });
-
-// Simple mode toggle: ENTERING is one click; EXITING requires 1.5s long press
-// (prevents elderly user from accidentally returning to advanced mode)
-var _holdTimer = null, _holdProgress = null, _holdActive = false;
-
-function toggleSimpleMode(){
-  if(!_simpleMode){
-    // Entering simple mode — single click is fine
-    _simpleMode = true;
-    localStorage.setItem('mg_simple_mode', '1');
-    applySimpleMode();
-  } else {
-    // Already in simple mode — must long-press to exit
-    // (handled by mousedown/touchstart on button)
-    alert('需要长按按钮 1.5 秒才能退出简易模式');
-  }
-}
-
-function applySimpleMode(){
-  document.body.classList.toggle('simple-mode', _simpleMode);
-  var btn = document.getElementById('simple-toggle');
-  if(btn){
-    btn.classList.toggle('active', _simpleMode);
-    btn.title = _simpleMode ? '长按 1.5 秒退出简易模式' : '点击进入简易模式';
-    btn.textContent = _simpleMode ? '完整' : '简';
-  }
-  // Refresh page elements affected by mode
-  if(typeof renderAll === 'function') renderAll();
-  if(typeof updateSaveButtonState === 'function') updateSaveButtonState();
-}
-
-// Long-press handler for exiting simple mode
-function _setupSimpleToggleLongPress(){
-  var btn = document.getElementById('simple-toggle');
-  if(!btn) return;
-
-  function startHold(e){
-    if(!_simpleMode) return;
-    e.preventDefault();
-    _holdActive = true;
-    var startTime = Date.now();
-    btn.classList.add('holding');
-    _holdProgress = setInterval(function(){
-      var elapsed = Date.now() - startTime;
-      var pct = Math.min(100, (elapsed / 1500) * 100);
-      btn.style.setProperty('--hold-pct', pct + '%');
-      if(elapsed >= 1500){
-        clearInterval(_holdProgress);
-        _holdProgress = null;
-        if(_holdActive){
-          _simpleMode = false;
-          localStorage.setItem('mg_simple_mode', '0');
-          applySimpleMode();
-        }
-        endHold();
-      }
-    }, 30);
-  }
-
-  function endHold(){
-    _holdActive = false;
-    if(_holdProgress){ clearInterval(_holdProgress); _holdProgress = null; }
-    btn.classList.remove('holding');
-    btn.style.setProperty('--hold-pct', '0%');
-  }
-
-  btn.addEventListener('mousedown', startHold);
-  btn.addEventListener('touchstart', startHold, {passive:false});
-  btn.addEventListener('mouseup', endHold);
-  btn.addEventListener('mouseleave', endHold);
-  btn.addEventListener('touchend', endHold);
-  btn.addEventListener('touchcancel', endHold);
-}
 
 // ======================================================
 // AUTO-SAVE + UNSAVED INDICATOR
@@ -10233,9 +10118,17 @@ function _ownerRowVal(e, cr, amtOverride){
   return { cur:'RM', amt:natR, alt:(cr.sgd>0 ? {cur:'SGD', amt:natR/cr.sgd} : null) };
 }
 // 全部 owner 的交易线(day>=起始日;排除 isCD 带入副本;合并行只计新货部分)
-function _ownerDealLines(){
-  var map = {};
-  var charts; try{ charts = JSON.parse(localStorage.getItem(CHARTS_KEY)||'[]')||[]; }catch(e){ charts=[]; }
+// 性能:一次整屏渲染要算十几位 owner 的账本,原来每位都重新 parse + 扫描全部历史表
+// (180天≈2.4MB;平板上整屏 ≈1.5 秒,365天 ≈2.9 秒,记一笔来银就卡一次)。改为按 mg_charts 原文缓存:
+// 原文没变就直接复用;任何改表都会让原文变 → 缓存自动失效,所以永远不会算出脏数据。
+// 缓存只留推导出的交易线+每日汇率(不留整张解析后的表),关闭 Owner 界面时释放。
+var _ownerChartsCache = { raw:null, deal:null, byDay:null };
+function _ownerChartsData(){
+  var raw = localStorage.getItem(CHARTS_KEY)||'[]';
+  if(_ownerChartsCache.raw === raw && _ownerChartsCache.deal) return _ownerChartsCache;
+  var map = {}, byDay = {};
+  var charts; try{ charts = JSON.parse(raw)||[]; }catch(e){ charts=[]; }
+  charts.forEach(function(cc){ var dd=_chartDay(cc); if(dd) byDay[dd] = { rates: cc.rates }; });   // 同日后者覆盖前者(与原行为一致)
   var seenRow = {};   // day+_id → 已计(防御:同日重复表短暂共存时不双计)
   charts.forEach(function(c){
     if(!c || !Array.isArray(c.entries)) return;
@@ -10260,13 +10153,15 @@ function _ownerDealLines(){
       (map[o] = map[o] || []).push({ kind:'deal', day:day, name:(e.name||'').replace(/\s*\[C\/D fr [^\]]+\]/g,''), cur:r.cur, amt:r.amt, alt:r.alt, sgd:sgd, id:e._id });
     });
   });
-  return map;
+  _ownerChartsCache = { raw:raw, deal:map, byDay:byDay };
+  return _ownerChartsCache;
 }
+function _ownerDealLines(){ return _ownerChartsData().deal; }
 // 一位 owner 的完整账目(交易 + 来银/付款),按日期升序(供滚动余额)
 function _ownerLedger(owner){
-  var lines = (_ownerDealLines()[owner] || []).slice();
-  var chartsByDay = {};
-  try { (JSON.parse(localStorage.getItem(CHARTS_KEY)||'[]')||[]).forEach(function(cc){ var dd=_chartDay(cc); if(dd) chartsByDay[dd]=cc; }); } catch(e){}
+  // 缓存里的交易线是共享对象;这里逐条浅拷贝,因为下面会往行上写 run / pending,不能污染缓存
+  var lines = (_ownerDealLines()[owner] || []).map(function(l){ return Object.assign({}, l); });
+  var chartsByDay = _ownerChartsData().byDay;
   _ownerPays().forEach(function(pRec){
     if(!pRec || pRec.del || pRec.owner !== owner) return;
     var cur = pRec.cur||'SGD';
@@ -10344,7 +10239,7 @@ function _fmtOwnerBal(sgd){
 }
 function openOwnerPanel(){ if(!_ownerSel){ var ns=_ownerNames(); _ownerSel = ns.length?ns[0]:null; } renderOwnerScreen(); document.getElementById('owner-screen').style.display='block'; }
 function openOwnerDetail(owner){ _ownerSel = owner; renderOwnerScreen(); document.getElementById('owner-screen').style.display='block'; }
-function closeOwnerScreen(){ document.getElementById('owner-screen').style.display='none'; }
+function closeOwnerScreen(){ document.getElementById('owner-screen').style.display='none'; _ownerChartsCache = { raw:null, deal:null, byDay:null }; }   // 释放缓存(避免平板上白占内存)
 function renderOwnerScreen(){
   var side=document.getElementById('owner-side'), main=document.getElementById('owner-main');
   if(!side || !main) return;
@@ -10400,8 +10295,7 @@ function renderOwnerScreen(){
     return _fmtCur(l.cur, l.amt);
   }
   // 按日分组(新→旧),每天末尾一行「当日小结」:该日交易分币种总额 + 当日汇率
-  var chartsByDay = {};
-  try { (JSON.parse(localStorage.getItem(CHARTS_KEY)||'[]')||[]).forEach(function(cc){ var dd=_chartDay(cc); if(dd) chartsByDay[dd]=cc; }); } catch(e){}
+  var chartsByDay = _ownerChartsData().byDay;   // 复用缓存(见 _ownerChartsData),不再每次整屏重新 parse 全部历史表
   function daySummaryRow(day, dayLines){
     var t={}, pin={}, pout={}, netSgd=0, anyPending=false;
     dayLines.forEach(function(l){
@@ -10490,7 +10384,7 @@ function ownerExportExcel(owner){
   if(typeof XLSX==='undefined'){ alert('XLSX 未加载'); return; }
   var led=_ownerLedger(owner);
   var aoa=[['日期','项目','类型','币种','金额','换算参考','余额(SGD)']];
-  var chartsByDay={}; try{ (JSON.parse(localStorage.getItem(CHARTS_KEY)||'[]')||[]).forEach(function(cc){ var dd=_chartDay(cc); if(dd) chartsByDay[dd]=cc; }); }catch(e){}
+  var chartsByDay = _ownerChartsData().byDay;
   var prevDay=null, dayT={};
   function flushDay(){
     if(prevDay===null) return;
@@ -11815,8 +11709,8 @@ function init(){
   })();
   renderAll();
   if(typeof updateCDBadge === 'function') updateCDBadge();  // show pending C/D count on load
-  applySimpleMode();
-  _setupSimpleToggleLongPress();
+  if(typeof updateSaveButtonState === 'function') updateSaveButtonState();   // 原来由 applySimpleMode 顺带初始化
+  try{ localStorage.removeItem('mg_simple_mode'); }catch(e){}                // 简易模式已删除:清掉旧设备残留的开关键
   _setupQaTapGuard();
   _setupAutoSaveTriggers();
   _setupAggressiveTokenRefresh();
