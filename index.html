@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- MG Fishery Contra System v20260927105928 -->
+<!-- MG Fishery Contra System v20261222180405 -->
 <html lang="zh">
 <head>
 <meta charset="UTF-8">
@@ -10,7 +10,7 @@
 /* Auto-update: on open, compare this build to the live ver.txt; if newer, reload with a
    cache-busting query (works even when the tablet cached the old HTML). Safe: reloads at most
    once per version per session; offline / dev (DEV) is a no-op. Deploy stamps __APP_VER__+ver.txt. */
-window.__APP_VER__ = '20260927105928';  /*BUILD*/
+window.__APP_VER__ = '20261222180405';  /*BUILD*/
 (function(){
   try{
     var cur = window.__APP_VER__;
@@ -1506,6 +1506,10 @@ function buildSnapshot() {
     rates:     rates,
     owners:    OWNERS_LIST,
     banks:     ALL_BANKS_OPTS,
+    bankMeta:     _bankMeta(),
+    bankGroupMap: BANK_GROUP_MAP,
+    bankGroups:   BANK_GROUPS,
+    bankColors:   BANK_COLORS,
     charts:    JSON.parse(localStorage.getItem('mg_charts')  || '[]'),
     cdStore:   [],  // Deprecated in v3; CD is computed live from charts
     cdDeleted: cdDeleted,
@@ -1950,10 +1954,51 @@ function applySnapshot(data, applyEntries) {
     safeSetItem('mg_cd_store', JSON.stringify(mergedCD));
     if(typeof _cleanupSGDPendingCDs === 'function') _cleanupSGDPendingCDs();
   }
-  if (Array.isArray(data.banks) && data.banks.length){
-    ALL_BANKS_OPTS = data.banks;
-    localStorage.setItem('mg_banks', JSON.stringify(ALL_BANKS_OPTS));
-  }
+  // Banks — MERGE, never wholesale-replace (see _bankMeta). Union of both lists; per-bank
+  // add/remove timestamps decide visibility (later action wins); group map: later group-set wins.
+  try {
+    var bm = _bankMeta(), inBm = (data.bankMeta && typeof data.bankMeta==='object') ? data.bankMeta : {};
+    var inGt = {};
+    Object.keys(inBm).forEach(function(k){
+      var inc=inBm[k]||{}, cur=bm[k]||{};
+      inGt[k] = inc.gt||0;
+      bm[k] = { a:Math.max(cur.a||0,inc.a||0), r:Math.max(cur.r||0,inc.r||0), gt:Math.max(cur.gt||0,inc.gt||0), _lgt:cur.gt||0 };
+    });
+    if (data.bankGroupMap && typeof data.bankGroupMap==='object'){
+      var mapChanged=false;
+      Object.keys(data.bankGroupMap).forEach(function(k){
+        var g=data.bankGroupMap[k]; if(!g) return;
+        var localGt=(bm[k]&&bm[k]._lgt)||0, remoteGt=inGt[k]||0;
+        if(!BANK_GROUP_MAP[k] || (remoteGt > localGt && BANK_GROUP_MAP[k]!==g)){ BANK_GROUP_MAP[k]=g; mapChanged=true; }
+      });
+      if(mapChanged){ localStorage.setItem('mg_bank_group_map', JSON.stringify(BANK_GROUP_MAP)); changed = true; }
+    }
+    Object.keys(bm).forEach(function(k){ delete bm[k]._lgt; });
+    localStorage.setItem('mg_bank_meta', JSON.stringify(bm));
+    // Dynamic RM groups created on another device ("马来西亚本地" choice) + their colors.
+    if (Array.isArray(data.bankGroups)){
+      var gChanged=false;
+      data.bankGroups.forEach(function(g){ if(g && BANK_GROUPS.indexOf(g)<0){
+        var ti=BANK_GROUPS.indexOf('THB'); if(ti>=0) BANK_GROUPS.splice(ti,0,g); else BANK_GROUPS.push(g); gChanged=true; }});
+      if (data.bankColors && typeof data.bankColors==='object'){
+        Object.keys(data.bankColors).forEach(function(k){ if(!BANK_COLORS[k]){ BANK_COLORS[k]=data.bankColors[k]; gChanged=true; } });
+      }
+      if(gChanged){ localStorage.setItem('mg_banks_dynamic', JSON.stringify(BANK_GROUPS));
+        localStorage.setItem('mg_colors_dynamic', JSON.stringify(BANK_COLORS)); changed = true; }
+    }
+    if (Array.isArray(data.banks) && data.banks.length){
+      var bVis=function(nm){ var m=bm[_bankKey(nm)]; if(!m) return true; return (m.a||0) >= (m.r||0); };
+      var mergedB=[];
+      var hasB=function(nm){ return mergedB.some(function(x){ return _bankKey(x)===_bankKey(nm); }); };
+      ALL_BANKS_OPTS.forEach(function(b){ if(b && bVis(b) && !hasB(b)) mergedB.push(b); });
+      data.banks.forEach(function(b){ if(b && bVis(b) && !hasB(b)){
+        var oi=mergedB.indexOf('其他'); if(oi>=0) mergedB.splice(oi,0,b); else mergedB.push(b); }});
+      if(JSON.stringify(mergedB) !== JSON.stringify(ALL_BANKS_OPTS)){
+        ALL_BANKS_OPTS = mergedB;
+        localStorage.setItem('mg_banks', JSON.stringify(ALL_BANKS_OPTS));
+      }
+    }
+  } catch(e){ console.warn('bank merge failed:', e); }
 
   if (changed){
     renderAll();
@@ -2749,6 +2794,21 @@ function _setBankGroupMapping(bank, group){
   if(!bank || !group) return;
   BANK_GROUP_MAP[bank.toUpperCase().trim()] = group;
   try { localStorage.setItem('mg_bank_group_map', JSON.stringify(BANK_GROUP_MAP)); } catch(e){}
+  _bankMetaMark(bank, 'gt');   // group-set time → later classification wins across devices
+}
+// Per-bank add/remove/group timestamps (keyed by UPPERCASE name) — the sync arbiter, same idea as
+// ownerMeta. Before this, the bank list was wholesale-replaced by every Drive pull and was never
+// pushed after add/remove → a newly added bank vanished ~20s later; and the bank→group map never
+// synced at all → the other device filed that bank's customers under OCBC.
+function _bankKey(n){ return String(n||'').toUpperCase().trim(); }
+function _bankMeta(){ try{ return JSON.parse(localStorage.getItem('mg_bank_meta')||'{}')||{}; }catch(e){ return {}; } }
+function _bankMetaMark(name, field){
+  try { var m=_bankMeta(), k=_bankKey(name); var r=m[k]||{}; r[field]=Date.now(); m[k]=r;
+    localStorage.setItem('mg_bank_meta', JSON.stringify(m)); } catch(e){}
+}
+function _bankSyncNow(){
+  try { localStorage.setItem('mg_last_write', Date.now().toString()); } catch(e){}
+  if(typeof _pushToDrive === 'function') _pushToDrive();
 }
 // Recover banks added before the map existed: for any customer whose bank is NOT
 // recognized by the hardcoded rules, seed the map from the customer's stored group.
@@ -7558,7 +7618,7 @@ function exportPDF(printMode, srcEntries, dateLabel){
   const gRM=srcE.filter(e=>e.group!=='RP').reduce((s,e)=>s+(e.rmAmount||0),0);
   const win=window.open('','_blank');
   win.document.write(`<!DOCTYPE html>
-<!-- MG Fishery Contra System v20260927105928 --><html><head><meta charset="UTF-8"><title>Contra ${ds}</title>
+<!-- MG Fishery Contra System v20261222180405 --><html><head><meta charset="UTF-8"><title>Contra ${ds}</title>
 <style>
 body{font-family:Arial,sans-serif;font-size:9pt;margin:12px;color:#000}
 h3{font-size:12pt;margin-bottom:2px}
@@ -9757,6 +9817,8 @@ function addBank(){
     if(idx>=0) ALL_BANKS_OPTS.splice(idx,0,name);
     else ALL_BANKS_OPTS.push(name);
     localStorage.setItem('mg_banks',JSON.stringify(ALL_BANKS_OPTS));
+    _bankMetaMark(name, 'a');   // add-timestamp: survives merges, beats older removals
+    _bankSyncNow();             // push now — otherwise the next pull's older list hides it
     if(inp) inp.value='';
     renderBankList();
   };
@@ -9778,6 +9840,7 @@ function changeBankGroup(idx){
   if(!name || name==='其他') return;
   _promptUnknownBankGroup(name, function(chosen){
     if(!chosen) return;
+    _bankSyncNow();
     renderBankList();
   });
 }
@@ -9786,6 +9849,8 @@ function removeBank(idx){
   if(!confirm('删除银行：'+name+'?')) return;
   ALL_BANKS_OPTS.splice(idx,1);
   localStorage.setItem('mg_banks',JSON.stringify(ALL_BANKS_OPTS));
+  _bankMetaMark(name, 'r');   // remove-timestamp: propagates the deletion to other devices
+  _bankSyncNow();
   renderBankList();
 }
 
