@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- MG Fishery Contra System v20261222180405 -->
+<!-- MG Fishery Contra System v20261222204534 -->
 <html lang="zh">
 <head>
 <meta charset="UTF-8">
@@ -10,7 +10,73 @@
 /* Auto-update: on open, compare this build to the live ver.txt; if newer, reload with a
    cache-busting query (works even when the tablet cached the old HTML). Safe: reloads at most
    once per version per session; offline / dev (DEV) is a no-op. Deploy stamps __APP_VER__+ver.txt. */
-window.__APP_VER__ = '20261222180405';  /*BUILD*/
+window.__APP_VER__ = '20261222204534';  /*BUILD*/
+/* CHART STORE (2026-12-22) — the year of charts (mg_charts, ~5MB) moved from localStorage to
+   IndexedDB. Why: (1) localStorage caps at ~5MB per site and the history was at the limit;
+   (2) every edit rewrote the whole 5MB value synchronously (~300ms per tap on the tablet).
+   How: a tiny facade on Storage.prototype keeps `localStorage.getItem/setItem('mg_charts')`
+   working everywhere (55 call sites + the watchdog), backed by an in-memory string that is written
+   to IndexedDB in the background. The app's init() waits for the first load (window.__mgStoreReady).
+   Safety: migrate = write IDB → read back & compare → only then delete the localStorage copy. No
+   IndexedDB (private mode / old browser) → stay on localStorage. Tabs keep each other current via
+   BroadcastChannel. */
+(function(){
+  var KEY='mg_charts', DB='mg_store', ST='kv';
+  var mem=null, active=false, ready=false, waiters=[], db=null, writing=false, again=false, bc=null;
+  window.__mgStore = { mode:'localStorage', bytes:function(){ return mem?mem.length:0; }, lastWrite:0, lastError:'' };
+  var LS=window.localStorage, P=Storage.prototype, oGet=P.getItem, oSet=P.setItem, oRem=P.removeItem;
+  function finish(){ if(ready) return; ready=true; var w=waiters; waiters=[]; w.forEach(function(f){ try{ f(); }catch(e){ setTimeout(function(){ throw e; }); } }); }
+  window.__mgStoreReady=function(f){ if(ready) f(); else waiters.push(f); };
+  function flush(){
+    if(!db) return;
+    if(writing){ again=true; return; }
+    writing=true; again=false;
+    var v=mem;
+    try{
+      var tx=db.transaction(ST,'readwrite'); tx.objectStore(ST).put(v, KEY);
+      tx.oncomplete=function(){ writing=false; window.__mgStore.lastWrite=Date.now(); if(bc) try{ bc.postMessage('changed'); }catch(e){} if(again) flush(); };
+      tx.onerror=tx.onabort=function(){ writing=false; window.__mgStore.lastError=String(tx.error||'write failed'); if(again) flush(); };
+    }catch(e){ writing=false; window.__mgStore.lastError=String(e); }
+  }
+  P.getItem=function(k){ if(active && k===KEY && this===LS) return mem; return oGet.apply(this, arguments); };
+  P.setItem=function(k,v){
+    if(active && k===KEY && this===LS){ mem=String(v); flush(); return; }
+    return oSet.apply(this, arguments);
+  };
+  P.removeItem=function(k){ if(active && k===KEY && this===LS){ mem=null; if(db){ try{ db.transaction(ST,'readwrite').objectStore(ST).delete(KEY); }catch(e){} } return; } return oRem.apply(this, arguments); };
+  if(!window.indexedDB){ finish(); return; }
+  var done=false, guard=setTimeout(function(){ if(done) return; done=true; window.__mgStore.lastError='IndexedDB open timeout';
+      try{ alert('⚠️ 本机资料库打开太慢,请关闭本页再重新打开。'); }catch(e){} }, 12000);
+  var rq;
+  try{ rq=indexedDB.open(DB,1); }catch(e){ clearTimeout(guard); finish(); return; }
+  rq.onupgradeneeded=function(){ rq.result.createObjectStore(ST); };
+  rq.onerror=function(){ if(done) return; done=true; clearTimeout(guard); window.__mgStore.lastError=String(rq.error||'open failed'); finish(); };   // stay on localStorage
+  rq.onsuccess=function(){
+    if(done) return;
+    db=rq.result;
+    var g=db.transaction(ST,'readonly').objectStore(ST).get(KEY);
+    g.onerror=function(){ if(done) return; done=true; clearTimeout(guard); db=null; finish(); };
+    g.onsuccess=function(){
+      var idbVal=g.result, lsVal=oGet.call(LS,KEY);
+      function go(val){ done=true; clearTimeout(guard); mem=(val==null?null:String(val)); active=true; window.__mgStore.mode='IndexedDB';
+        try{ bc=new BroadcastChannel('mg_charts'); bc.onmessage=function(){ try{ var r=db.transaction(ST,'readonly').objectStore(ST).get(KEY); r.onsuccess=function(){ if(r.result!=null) mem=String(r.result); }; }catch(e){} };  /* another tab saved → reload (ping only; no 5MB copy) */ }catch(e){}
+        try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+        finish(); }
+      if(lsVal==null){ go(idbVal); return; }
+      // Migrate (or re-adopt a localStorage copy written while IndexedDB was unavailable).
+      var tx=db.transaction(ST,'readwrite'), os=tx.objectStore(ST);
+      if(idbVal!=null && idbVal!==lsVal) os.put(idbVal, KEY+'_bak_'+Date.now());
+      os.put(lsVal, KEY);
+      tx.oncomplete=function(){
+        var chk=db.transaction(ST,'readonly').objectStore(ST).get(KEY);
+        chk.onsuccess=function(){ if(chk.result===lsVal){ try{ oRem.call(LS,KEY); }catch(e){} go(lsVal); }
+                                   else { db=null; done=true; clearTimeout(guard); finish(); } };   // verify failed → keep localStorage
+        chk.onerror=function(){ db=null; done=true; clearTimeout(guard); finish(); };
+      };
+      tx.onerror=tx.onabort=function(){ db=null; done=true; clearTimeout(guard); finish(); };
+    };
+  };
+})();
 (function(){
   try{
     var cur = window.__APP_VER__;
@@ -524,6 +590,12 @@ body.fs-lg .alloc-input{font-size:14px}
   .contra-table tr.cd-row td{background:#fff0f0!important}
   .contra-table tr.unallocated td{background:#ffe4e4!important}
   .contra-table tr.overpaid td{background:#ffe9d6!important}
+}
+/* PERF (2026-12-22): live blur behind overlays repaints the whole table on every frame on weak
+   tablets (zoom/scroll stutter). Touch devices get the plain dark overlay instead. */
+@media (hover:none), (pointer:coarse){
+  .modal-overlay, .modal-overlay *, #rates-panel-overlay{ -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
+  [style*="backdrop-filter"]{ -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
 }
 </style>
 </head>
@@ -1146,7 +1218,7 @@ body.fs-lg .alloc-input{font-size:14px}
 <div id="modal-monitor" class="modal-overlay hidden">
   <div class="modal wide" style="max-width:620px">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
-      <h2>🛡 监视系统</h2>
+      <h2>🛡 监视系统 · 系统健康</h2>
       <button onclick="closeModal('modal-monitor')" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--text3)">×</button>
     </div>
     <p style="font-size:12px;color:var(--text2);margin-bottom:10px">监视系统每几秒检查一次数据正确性:明确的错误自动修复(可在操作日志撤销),判不准的列在下方等你决定。</p>
@@ -1491,7 +1563,13 @@ function _clearTombstones(ids){
 }
 
 // ── Build the full data snapshot ──
-function buildSnapshot() {
+// Upload body without parsing + re-serializing the ~5MB chart list: splice the stored text in.
+function _snapshotBody(){
+  var raw = localStorage.getItem('mg_charts') || '[]';
+  var rest = JSON.stringify(buildSnapshot(true));          // everything except charts
+  return '{"charts":' + raw + (rest.length > 2 ? ',' + rest.slice(1) : '}');
+}
+function buildSnapshot(noCharts) {
   // Collect all CD deletion signatures (sync across devices)
   var cdDeleted = {};
   for(var k in localStorage){
@@ -1503,6 +1581,7 @@ function buildSnapshot() {
   return {
     entries:   entries,
     customers: customers,
+    customersAt: parseInt(localStorage.getItem('mg_customers_at')||'0'),
     rates:     rates,
     owners:    OWNERS_LIST,
     banks:     ALL_BANKS_OPTS,
@@ -1510,7 +1589,7 @@ function buildSnapshot() {
     bankGroupMap: BANK_GROUP_MAP,
     bankGroups:   BANK_GROUPS,
     bankColors:   BANK_COLORS,
-    charts:    JSON.parse(localStorage.getItem('mg_charts')  || '[]'),
+    charts:    noCharts ? undefined : JSON.parse(localStorage.getItem('mg_charts')  || '[]'),
     cdStore:   [],  // Deprecated in v3; CD is computed live from charts
     cdDeleted: cdDeleted,
     cdDismissed: (function(){ try{ return JSON.parse(localStorage.getItem('mg_cd_dismissed')||'[]'); }catch(e){ return []; } })(),
@@ -1527,6 +1606,29 @@ function buildSnapshot() {
 // ── Chart merge helpers — UNION entries so no row is ever dropped across devices ──
 // Entry identity: stable _id, else content signature (_cdSig).
 function _entryKey(e){ return (e && e._id) ? ('id:'+e._id) : ('sig:'+(typeof _cdSig==='function'?_cdSig(e):JSON.stringify(e))); }
+
+// Merge two copies of the SAME row (same _id). Old rule: the whole row edited last wins — so if the
+// PC set ACT and the tablet set YES on one row within a sync window, one of them vanished ("ghost").
+// Now per field: each copy's _ft{field:time} says when that field was last changed; the later change
+// of EACH field wins. A copy without _ft (older app version) counts as "every field changed at its
+// updatedAt", so mixed versions still resolve sensibly. Without _ft on both → the old row rule.
+function _mergeRowFields(cur, e, eIsPrimary){
+  var eu=e.updatedAt||0, cu=cur.updatedAt||0;
+  var eWins = (eu>cu || (eu===cu && eIsPrimary));
+  if(!cur._ft && !e._ft) return eWins ? e : cur;
+  var w = eWins ? e : cur, l = eWins ? cur : e;
+  function ts(r,k){ return r._ft ? (r._ft[k]||0) : (r.updatedAt||0); }
+  var out = Object.assign({}, w), ft = {};
+  Object.keys(Object.assign({}, w, l)).forEach(function(k){
+    if(k==='_id'||k==='updatedAt'||k==='_ft') return;
+    var tw=ts(w,k), tl=ts(l,k);
+    if(tl>tw){ if(k in l) out[k]=l[k]; else delete out[k]; }
+    var m=Math.max((w._ft&&w._ft[k])||0, (l._ft&&l._ft[k])||0); if(m) ft[k]=m;
+  });
+  out._ft = ft;
+  out.updatedAt = Math.max(eu, cu);
+  return out;
+}
 
 // Merge two same-name charts: UNION their entries. On same-key conflict keep the row from the
 // chart with the newer date (more likely to carry later allocations). Never drops a unique row.
@@ -1554,9 +1656,7 @@ function _mergeChartPair(a, b){
       else {
         // PER-ROW conflict resolution: the copy edited LAST wins (hide toggles, allocations…),
         // regardless of which chart blob happens to be "newer" — chart-level wins lost edits.
-        var cur=byKey[k];
-        var eu=e.updatedAt||0, cu=cur.updatedAt||0;
-        if(eu>cu || (eu===cu && isPrimary)) byKey[k]=e;
+        byKey[k]=_mergeRowFields(byKey[k], e, isPrimary);
       }
     });
   }
@@ -1782,6 +1882,62 @@ function _backupBeforeChartMerge(localList, mergedList){
 }
 
 // ── Apply a snapshot received from Drive ──
+// Tombstones: field-wise max — the NEWEST delete and the NEWEST clear both survive, so whichever
+// action happened last (delete vs undo-delete) wins on every device. Used by pull AND pre-push.
+function _mergeIncomingTombstones(data){
+  if (!data || !data.tombstones || typeof data.tombstones !== 'object') return;
+  try {
+    var localTomb = _getTombstones();
+    Object.keys(data.tombstones).forEach(function(id){
+      var inc = _tombNorm(data.tombstones[id]);
+      if(!inc) return;
+      var cur = localTomb[id] || {t:0};
+      localTomb[id] = { t: Math.max(cur.t||0, inc.t||0) };
+      var mc = Math.max(cur.c||0, inc.c||0);
+      if(mc) localTomb[id].c = mc;
+    });
+    _saveTombstones(localTomb);
+  } catch(e){}
+}
+// Master list + today's rates were WHOLESALE overwritten by whatever snapshot arrived — a device
+// that pushed before pulling wiped the other device's new customer / just-typed rate (same family
+// as the vanishing-bank bug). Now each carries an edit clock and only a NEWER edit is adopted.
+// Returns true if anything changed. Used by pull AND by the pre-push merge.
+function _adoptNewerSharedState(data){
+  var changed = false;
+  if (!data) return false;
+  try {
+    if (Array.isArray(data.customers)) {
+      var inAt = parseInt(data.customersAt||0)||0, loAt = parseInt(localStorage.getItem('mg_customers_at')||'0')||0;
+      var take = (inAt || loAt) ? (inAt > loAt) : true;           // no clocks on either side = legacy behaviour
+      if (take && JSON.stringify(data.customers) !== JSON.stringify(customers)) {
+        customers = data.customers;
+        safeSetItem(MASTER_LIST_KEY, JSON.stringify(customers));
+        changed = true;
+      }
+      if (take && inAt) localStorage.setItem('mg_customers_at', String(inAt));
+    }
+  } catch(e){ console.warn('customers merge failed:', e); }
+  try {
+    if (data.rates && typeof data.rates === 'object') {
+      var todayKey = _dayKey();
+      var rIn = parseInt(data.rates.editedAt||0)||0, rLo = parseInt((rates&&rates.editedAt)||0)||0;
+      var takeR;
+      if (rIn || rLo) takeR = rIn > rLo && _dayKey(rIn) === todayKey;            // newer TODAY edit wins
+      else takeR = !!data.rates.sgd && !!data.savedAt && _dayKey(data.savedAt) === todayKey;   // legacy
+      if (takeR && JSON.stringify(data.rates) !== JSON.stringify(rates)) {
+        rates = _backfillRawRates(Object.assign({}, data.rates));
+        safeSetItem(RATES_KEY, JSON.stringify(rates));
+        localStorage.setItem('mg_rates_date', todayKey);
+        if(typeof populateRateInputs === 'function') populateRateInputs();
+        if(typeof updateRatesTodayLabel === 'function') updateRatesTodayLabel();
+        changed = true;
+      }
+    }
+  } catch(e){ console.warn('rates merge failed:', e); }
+  return changed;
+}
+
 function applySnapshot(data, applyEntries) {
   if (!data) return;
   if(applyEntries === undefined) applyEntries = false;  // SAFE default — never overwrite by accident
@@ -1818,27 +1974,7 @@ function applySnapshot(data, applyEntries) {
   // NOTE: live `entries` are no longer replaced from Drive here. They are reconciled to the
   // UNION-merged today chart AFTER the chart merge below (see _reconcileLiveToTodayChart) —
   // this is increase-only and deletion-safe, so a partial device can never clobber others.
-  if (Array.isArray(data.customers) && JSON.stringify(data.customers) !== JSON.stringify(customers)) {
-    customers = data.customers;
-    safeSetItem('mg_master_list', JSON.stringify(customers));
-    changed = true;
-  }
-  // Only restore rates if Drive's rates are from today (don't overwrite daily-cleared rates)
-  if (data.rates && data.rates.sgd) {
-    var todayKey = _dayKey();                                   // LOCAL day
-    var ratesDate = localStorage.getItem('mg_rates_date') || '';
-    var driveRatesDate = data.savedAt ? _dayKey(data.savedAt) : '';   // LOCAL day of Drive's save time
-    // If Drive's rates were saved today, accept them; otherwise keep local (cleared) state
-    if(driveRatesDate === todayKey){
-      rates = _backfillRawRates(data.rates);
-      safeSetItem(RATES_KEY, JSON.stringify(rates));
-      localStorage.setItem('mg_rates_date', todayKey);
-      if(typeof populateRateInputs === 'function') populateRateInputs();
-      if(typeof updateRatesTodayLabel === 'function') updateRatesTodayLabel();
-      changed = true;
-    }
-    // If Drive's rates are from a previous day, IGNORE them — local clearing is correct
-  }
+  if (_adoptNewerSharedState(data)) changed = true;   // master list + today's rates (newer edit wins)
   // Owner ledger — payments union by _id (newer updatedAt wins, incl. soft-delete);
   // opening balances per-owner newer wins.
   if (Array.isArray(data.ownerPay)) {
@@ -1876,22 +2012,7 @@ function applySnapshot(data, applyEntries) {
   }
   // Deletion tombstones — MUST be merged BEFORE the chart merge below, so a row deleted on
   // another device gets stripped from today's chart (and thus from the reconciled live set).
-  if (data.tombstones && typeof data.tombstones === 'object') {
-    try {
-      var localTomb = _getTombstones();
-      Object.keys(data.tombstones).forEach(function(id){
-        var inc = _tombNorm(data.tombstones[id]);
-        if(!inc) return;
-        var cur = localTomb[id] || {t:0};
-        // Field-wise max: the NEWEST delete and the NEWEST clear both survive the merge, so
-        // whichever action happened last (delete vs undo-delete) wins on every device.
-        localTomb[id] = { t: Math.max(cur.t||0, inc.t||0) };
-        var mc = Math.max(cur.c||0, inc.c||0);
-        if(mc) localTomb[id].c = mc;
-      });
-      _saveTombstones(localTomb);
-    } catch(e){}
-  }
+  _mergeIncomingTombstones(data);
   // CRITICAL: Merge charts by UNION of entries — never drop a row that exists on either side.
   if (Array.isArray(data.charts)) {
     var localCharts = JSON.parse(localStorage.getItem('mg_charts')||'[]');
@@ -1925,35 +2046,7 @@ function applySnapshot(data, applyEntries) {
     } catch(e){}
   }
   // (tombstones already merged above, before the chart merge)
-  // CD store merge — local wins, Drive only fills missing chartIds, respects cdSkip
-  if (Array.isArray(data.cdStore)) {
-    var localCD = JSON.parse(localStorage.getItem('mg_cd_store')||'[]');
-    var localChartIds = new Set();
-    localCD.forEach(function(g){ if(g.chartId) localChartIds.add(g.chartId); });
-
-    var mergedCD = localCD.slice();
-    var localCharts = JSON.parse(localStorage.getItem('mg_charts')||'[]');
-    data.cdStore.forEach(function(g){
-      if(!g.chartId || localChartIds.has(g.chartId)) return;
-      if(!g.items || !g.items.length) return;
-      // Check if source chart's entries have cdSkip — if so, exclude them
-      var sourceChart = localCharts.find(function(c){ return c.id === g.chartId; });
-      if(sourceChart && Array.isArray(sourceChart.entries)){
-        var filtered = g.items.filter(function(it){
-          var match = sourceChart.entries.find(function(e){
-            return e && e.name===it.name && e.account===it.account &&
-                   Math.abs((e.rmAmount||e.amount||0) - (it.rmAmount||it.amount||0)) < 1;
-          });
-          return !match || !match.cdSkip;
-        });
-        if(filtered.length > 0) mergedCD.push(Object.assign({}, g, {items: filtered}));
-      } else {
-        mergedCD.push(g);
-      }
-    });
-    safeSetItem('mg_cd_store', JSON.stringify(mergedCD));
-    if(typeof _cleanupSGDPendingCDs === 'function') _cleanupSGDPendingCDs();
-  }
+  // (legacy cdStore merge removed 2026-12-22 — C/D is computed from charts since v3; snapshots send cdStore:[])
   // Banks — MERGE, never wholesale-replace (see _bankMeta). Union of both lists; per-bank
   // add/remove timestamps decide visibility (later action wins); group map: later group-set wins.
   try {
@@ -2019,6 +2112,8 @@ function applySnapshot(data, applyEntries) {
   if(typeof _cdEnforceDismissals === 'function'){ setTimeout(_cdEnforceDismissals, 220); }
   // ...and may union-in STALE-SOURCE carries from a behind device — strip them (tombstoned).
   if(typeof _cdEnforceFreshCarries === 'function'){ setTimeout(_cdEnforceFreshCarries, 240); }
+  // ...and may bring the other device's LATE settlement of yesterday — re-check carries against sources.
+  if(typeof _cdReconcileCarriesWithSources === 'function'){ setTimeout(_cdReconcileCarriesWithSources, 245); }
   // First successful pull merged in other devices' work → safe to auto-carry now (no dup carries).
   _mgFirstPullDone = true;
   if(typeof _maybeAutoCarry === 'function'){ setTimeout(_maybeAutoCarry, 250); }
@@ -2065,6 +2160,21 @@ function pushBackupToDrive(mainSnapshot) {
     }).catch(function(e){ console.warn('Backup find failed:', e); });
 }
 
+// SYNC HEALTH + "nothing changed" short-circuit (2026-12-22). The 20s sync used to download and
+// re-merge the whole Drive file every time even when nobody had changed anything (~0.5–0.7s of
+// main-thread work per cycle on the tablet = the periodic stutter). Drive's modifiedTime tells us
+// whether the file is still exactly what we last merged/pushed; if so there is nothing to merge.
+var _driveSeen = { id:null, mod:null };
+var _mgHealth = { lastPullAt:0, lastPullSkipAt:0, lastPushAt:0, lastPushErr:'', lastPushErrAt:0, skewMs:null, skewAt:0 };
+function _driveSeenIs(id, mod){ return !!(id && mod && _driveSeen.id===id && _driveSeen.mod===mod); }
+function _driveSeenSet(id, mod){ if(id && mod){ _driveSeen.id=id; _driveSeen.mod=mod; } }
+// Device clock vs Google's clock, from our own upload's server-side modifiedTime. Per-row/field
+// conflict resolution uses device clocks, so a badly-set clock is surfaced in the health panel.
+function _noteServerTime(mod, sentAt){
+  try { var srv=Date.parse(mod); if(!isFinite(srv)) return; var now=Date.now(); var mid=(sentAt+now)/2;
+    _mgHealth.skewMs = Math.round(mid - srv); _mgHealth.skewAt = now; } catch(e){}
+}
+
 // ── Upload snapshot to Drive ──
 var _pushToDrive = debounce(function() {
   if (!_syncEnabled || !_gdriveToken) { _syncPending = true; return; }
@@ -2074,10 +2184,23 @@ var _pushToDrive = debounce(function() {
   var doMergeAndPush = function(fileId) {
     if(!fileId){
       // No remote file yet — just push (first time)
-      var body = JSON.stringify(buildSnapshot());
+      var body = _snapshotBody();
       doUploadInner(null, body);
       return;
     }
+    // Drive unchanged since we last merged/pushed it → nothing to merge, push straight away.
+    var _metaCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var _metaTo = setTimeout(function(){ if(_metaCtrl) _metaCtrl.abort(); }, 8000);
+    fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '?fields=modifiedTime', {
+      headers: { 'Authorization': 'Bearer ' + _gdriveToken }, signal: _metaCtrl ? _metaCtrl.signal : undefined
+    }).then(function(r){ clearTimeout(_metaTo); return r.ok ? r.json() : null; })
+      .then(function(m){
+        if(m && _driveSeenIs(fileId, m.modifiedTime)){ doUploadInner(fileId, _snapshotBody()); return; }
+        _fullMergeThenPush();
+      }).catch(function(){ clearTimeout(_metaTo); _fullMergeThenPush(); });
+  };
+  var _fullMergeThenPush = function(){
+    var fileId = _gdriveFileId;
     // Pull current Drive content first (with 10s timeout)
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     var timeoutId = setTimeout(function(){ if(ctrl) ctrl.abort(); }, 10000);
@@ -2089,6 +2212,9 @@ var _pushToDrive = debounce(function() {
       if(r.status === 401){ _gdriveToken = null; _syncEnabled = false; setSyncStatus('login'); return null; }
       return r.ok ? r.json() : null;
     }).then(function(driveData){
+      // Bring in the other devices' deletions + newer master list / rates FIRST, so this push can't
+      // resurrect a row they deleted or overwrite their newer edits with our stale copy.
+      if(driveData){ _mergeIncomingTombstones(driveData); _adoptNewerSharedState(driveData); }
       if(driveData && Array.isArray(driveData.charts)){
         // Merge Drive into local by UNION (no row dropped) before pushing the combined state.
         var localCharts = JSON.parse(localStorage.getItem('mg_charts')||'[]');
@@ -2098,58 +2224,22 @@ var _pushToDrive = debounce(function() {
         // Reconcile live entries to the union BEFORE buildSnapshot, so we never push a
         // partial mg_entries that would overwrite another device's work on Drive.
         if(typeof _reconcileLiveToTodayChart === 'function') _reconcileLiveToTodayChart(merged);
-        // CD merge — local always wins (user's deletions must be preserved)
-        // We do NOT take Drive's CD entries that don't exist locally, because
-        // local absence means user explicitly deleted them.
-        // Drive CD is only useful if the LOCAL device has never written this chartId.
-        if(Array.isArray(driveData.cdStore)){
-          var localCD = JSON.parse(localStorage.getItem('mg_cd_store')||'[]');
-          var localChartIds = new Set();
-          localCD.forEach(function(g){ if(g.chartId) localChartIds.add(g.chartId); });
-
-          // Build merged: local groups + Drive groups for chartIds local DOESN'T have
-          var mergedCDArr = localCD.slice();
-          driveData.cdStore.forEach(function(g){
-            if(g.chartId && !localChartIds.has(g.chartId) && g.items && g.items.length > 0){
-              // This chartId has no local CD record. Check if local entries also has this chart's
-              // entries marked as cdSkip — if so, don't import.
-              var localCharts = JSON.parse(localStorage.getItem('mg_charts')||'[]');
-              var sourceChart = localCharts.find(function(c){ return c.id === g.chartId; });
-              if(sourceChart && Array.isArray(sourceChart.entries)){
-                // Filter Drive's CD items: skip those whose source entry has cdSkip=true
-                var filteredItems = g.items.filter(function(it){
-                  var match = sourceChart.entries.find(function(e){
-                    return e && e.name===it.name && e.account===it.account &&
-                           Math.abs((e.rmAmount||e.amount||0) - (it.rmAmount||it.amount||0)) < 1;
-                  });
-                  return !match || !match.cdSkip;
-                });
-                if(filteredItems.length > 0){
-                  mergedCDArr.push(Object.assign({}, g, {items: filteredItems}));
-                }
-              } else {
-                // No local source chart yet — accept Drive's CD as-is
-                mergedCDArr.push(g);
-              }
-            }
-          });
-          safeSetItem('mg_cd_store', JSON.stringify(mergedCDArr));
-        }
       }
       // Now push the merged state
-      var body = JSON.stringify(buildSnapshot());
+      var body = _snapshotBody();
       doUploadInner(fileId, body);
     }).catch(function(e){
       console.warn('Pre-push merge fetch failed:', e);
       // Fallback: push without merge (last resort)
-      var body = JSON.stringify(buildSnapshot());
+      var body = _snapshotBody();
       doUploadInner(fileId, body);
     });
   };
   var driveCharts = [];
   var doUploadInner = function(fileId, body){
     if (fileId) {
-      fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media', {
+      var _sentAt = Date.now();
+      fetch('https://www.googleapis.com/upload/drive/v3/files/' + fileId + '?uploadType=media&fields=id,modifiedTime', {
         method: 'PATCH',
         headers: { 'Authorization': 'Bearer ' + _gdriveToken, 'Content-Type': 'application/json' },
         body: body
@@ -2158,8 +2248,11 @@ var _pushToDrive = debounce(function() {
         if (!r.ok) throw new Error('Upload failed: ' + r.status);
         setSyncStatus('online');
         _syncPending = false;
+        _mgHealth.lastPushAt = Date.now(); _mgHealth.lastPushErr = '';
+        // Drive now holds exactly what we just sent (= our merged local state) → remember its version.
+        r.json().then(function(m){ if(m && m.modifiedTime){ _driveSeenSet(fileId, m.modifiedTime); _noteServerTime(m.modifiedTime, _sentAt); } }).catch(function(){});
         setTimeout(function(){ pushBackupToDrive(body); }, 5000);
-      }).catch(function(e) { console.warn('Drive upload error:', e); setSyncStatus('error', e.message); });
+      }).catch(function(e) { console.warn('Drive upload error:', e); _mgHealth.lastPushErr = String(e&&e.message||e); _mgHealth.lastPushErrAt = Date.now(); setSyncStatus('error', e.message); });
     } else {
       // POST new file in appDataFolder
       var meta = JSON.stringify({ name: GDRIVE_FILE_NAME, parents: ['appDataFolder'] });
@@ -2202,7 +2295,7 @@ function findDriveFile(cb) {
           }).catch(function(){});
         });
       }
-      cb(id);
+      cb(id, d.files[0].modifiedTime || null);
     }).catch(function(e) { console.warn('findDriveFile error:', e); cb(null); });
 }
 
@@ -2233,10 +2326,15 @@ function pullFromDrive(cb, applyEntriesHint) {
   //   false = login/silent — DECIDE based on timestamps
   //   undefined = same as false
   if (!_gdriveToken) { if(cb) cb(false); return; }
-  findDriveFile(function(id) {
+  findDriveFile(function(id, mod) {
     _gdriveFileId = id;
     // No Drive file yet (first-time user) — this is success: logged in, just nothing to pull
     if (!id) { setSyncStatus('online'); if(cb) cb(true); return; }
+    // Unchanged since we last merged/pushed it → nothing new to apply (manual pull always downloads).
+    if (applyEntriesHint !== true && _driveSeenIs(id, mod)) {
+      _mgHealth.lastPullAt = _mgHealth.lastPullSkipAt = Date.now();
+      setSyncStatus('online'); if(cb) cb(true); return;
+    }
     fetch('https://www.googleapis.com/drive/v3/files/' + id + '?alt=media', {
       headers: { 'Authorization': 'Bearer ' + _gdriveToken }
     }).then(function(r) { return r.json(); })
@@ -2269,6 +2367,7 @@ function pullFromDrive(cb, applyEntriesHint) {
           }
         }
         applySnapshot(data, shouldApplyEntries);
+        _driveSeenSet(id, mod);  _mgHealth.lastPullAt = Date.now();
         setSyncStatus('online');
         if(!shouldApplyEntries && data.entries && JSON.stringify(data.entries) !== JSON.stringify(entries)){
           _pushToDrive();
@@ -2395,7 +2494,7 @@ function _monitorScan(reason){
     seen[e._id]=1;
     // (3) invalid group
     if(BANK_GROUPS.indexOf(e.group) < 0){
-      var ng=(typeof _bankToGroupSafe==='function')?_bankToGroupSafe(e.bank):'OCBC';
+      var ng=null; try{ ng=bankToGroup(e.bank); }catch(_){}   // KNOWN mapping only — never guess (a group from another device may not have synced yet)
       if(ng && ng!==e.group){ ensureSnap(); e.group=ng; fixed.push('修正非法分组：'+(e.name||'')+' → '+ng); }
     }
     // (4) negative allocations are LEGITIMATE — they offset an overpay/advance (negative balance).
@@ -2449,11 +2548,66 @@ function _monitorScan(reason){
   _monitorState.flags = flags.length;
   if(typeof _updateMonitorIndicator==='function') _updateMonitorIndicator(before!==null);
 }
+// ══ HEALTH PANEL (2026-12-22) — deterministic checks, plain-language. Shown at the top of the
+// monitor report; the worst result also colours the 🛡 button so problems are visible at a glance.
+var _lsSizeCache = { at:0, v:0 };
+function _lsSizeCached(){ var n=Date.now(); if(n-_lsSizeCache.at>60000){ _lsSizeCache={at:n, v:_lsSize()}; } return _lsSizeCache.v; }
+function _fmtAgo(ms){ if(ms<60000) return Math.round(ms/1000)+' 秒前'; if(ms<3600000) return Math.round(ms/60000)+' 分钟前'; return Math.round(ms/3600000)+' 小时前'; }
+function _healthChecks(){
+  var out=[], now=Date.now(), H=(typeof _mgHealth!=='undefined')?_mgHealth:{};
+  function add(lvl,label,detail){ out.push({lvl:lvl,label:label,detail:detail}); }
+  var online = (typeof navigator==='undefined' || navigator.onLine!==false);
+  // 1. cloud sync
+  if(!_syncEnabled || !_gdriveToken) add('warn','云端同步','没有登录 Google / 未连线 — 资料只存在这台设备,另一台看不到');
+  else if(!online) add('warn','云端同步','网络断了 — 修改先存在本机,恢复网络后会自动上传');
+  else if(!H.lastPullAt) add('warn','云端同步','这次打开后还没成功同步过');
+  else { var a=now-H.lastPullAt; add(a<90000?'ok':(a<300000?'warn':'bad'),'云端同步','上次同步 '+_fmtAgo(a)+(a>=300000?' — 太久没同步,请检查网络或重新登录':'')); }
+  // 2. unsent local changes
+  var lw=parseInt(localStorage.getItem('mg_last_write')||'0');
+  if(H.lastPushErr && now-(H.lastPushErrAt||0)<600000) add('bad','上传','上传失败:'+H.lastPushErr+' — 修改还在本机,网络恢复后会再试');
+  else if(_syncEnabled && lw && lw>(H.lastPushAt||0)+3000 && now-lw>60000) add('warn','上传','有 '+_fmtAgo(now-lw)+' 的修改还没确认上传');
+  else add('ok','上传', H.lastPushAt ? ('上次上传 '+_fmtAgo(now-H.lastPushAt)) : '没有待上传的修改');
+  // 3. device clock (conflicts between devices are decided by time stamps)
+  if(H.skewMs==null) add('ok','设备时间','同步上传一次后自动检测');
+  else { var sk=Math.abs(H.skewMs), dir=H.skewMs>0?'快':'慢', mins=(sk/60000).toFixed(1);
+    add(sk<60000?'ok':(sk<300000?'warn':'bad'),'设备时间', sk<60000 ? '准确(差 '+Math.round(sk/1000)+' 秒)' : ('本机时间'+dir+'了约 '+mins+' 分钟 — 两台同时改同一笔时可能判错先后,请在系统设置开启「自动设置时间」')); }
+  // 4. storage
+  var st=window.__mgStore||{mode:'localStorage',bytes:function(){return 0;}};
+  var lsMB=_lsSizeCached()*2/1048576;   // UTF-16 ≈ 2 bytes/char
+  var chMB=st.mode==='IndexedDB' ? (st.bytes()*2/1048576) : 0;
+  var lsPct=Math.round(_lsSizeCached()/(5*1024*1024)*100);
+  add(lsPct<80?'ok':(lsPct<95?'warn':'bad'),'存储', (st.mode==='IndexedDB'?'历史表存在 IndexedDB('+chMB.toFixed(1)+'MB,空间充足);':'历史表存在 localStorage(上限约 5MB);')+'小存储已用 '+lsPct+'%'+(st.lastError?(' · 注意:'+st.lastError):''));
+  // 5. on today's chart?
+  var tk=_dayKey(), cd=_cdNameDayKey(currentChartName||'')||tk;
+  if(typeof _historyView!=='undefined' && _historyView) add('ok','今天的表','正在查看历史 '+_dayToName(cd));
+  else if(cd!==tk) add('bad','今天的表','画面还停在 '+_dayToName(cd)+' — 请按「回到今天」或刷新页面');
+  else add('ok','今天的表','正在记录 '+_dayToName(tk));
+  // 6. monitor
+  var fl=(_monitorState&&_monitorState.flags)||0;
+  add(fl? 'warn':'ok','监视系统', fl ? (fl+' 处判不准,见下方') : ('正常'+((_monitorState&&_monitorState.fixes)?(',本次开机自动修复 '+_monitorState.fixes+' 处'):'')));
+  // 7. version
+  add('ok','版本', String(window.__APP_VER__||'DEV'));
+  return out;
+}
+function _healthWorst(){ var w='ok'; try{ _healthChecks().forEach(function(c){ if(c.lvl==='bad') w='bad'; else if(c.lvl==='warn' && w==='ok') w='warn'; }); }catch(e){} return w; }
+function _healthHTML(){
+  var col={ok:'var(--green)',warn:'var(--yellow)',bad:'var(--red)'}, ic={ok:'✅',warn:'🟡',bad:'🔴'};
+  return '<div style="margin-bottom:12px;border:1px solid var(--border);border-radius:8px;overflow:hidden">'+
+    '<div style="padding:8px 12px;font-weight:700;background:var(--surface2,rgba(0,0,0,.04))">🩺 系统健康</div>'+
+    _healthChecks().map(function(c){
+      return '<div class="health-row" data-lvl="'+c.lvl+'" style="display:flex;gap:10px;padding:7px 12px;border-top:1px solid var(--border);font-size:13px">'+
+        '<span>'+ic[c.lvl]+'</span><b style="min-width:72px;color:'+col[c.lvl]+'">'+c.label+'</b><span style="color:var(--text2)">'+c.detail+'</span></div>';
+    }).join('')+'</div>';
+}
 function _updateMonitorIndicator(justFixed){
   var el = document.getElementById('monitor-status');
   if(!el) return;
   var flags = _monitorState.flags||0;
-  if(flags > 0){
+  var hw = _healthWorst();
+  if(hw==='bad' && flags===0){
+    el.textContent = '🔴 健康异常';
+    el.style.background='rgba(255,61,82,.12)'; el.style.color='var(--red)'; el.style.borderColor='rgba(255,61,82,.4)';
+  } else if(flags > 0){
     el.textContent = '🔴 '+flags+' 待确认';
     el.style.background='rgba(255,61,82,.12)'; el.style.color='var(--red)'; el.style.borderColor='rgba(255,61,82,.4)';
   } else if(_monitorState.fixes > 0){
@@ -2469,7 +2623,7 @@ function openMonitorReport(){ _monitorScan('open'); renderMonitorReport(); docum
 function renderMonitorReport(){
   var body=document.getElementById('monitor-body'); if(!body) return;
   var flags=_monitorState.lastFlags||[];
-  var html='';
+  var html=_healthHTML();
   if(flags.length===0){
     html+='<div style="padding:12px 14px;border-radius:8px;margin-bottom:12px;font-weight:700;background:rgba(0,212,144,.12);color:var(--green)">✅ 一切正常 — 本次检查没有发现需要你决定的问题。</div>';
   } else {
@@ -2827,7 +2981,8 @@ function _seedBankGroupMapFromCustomers(){
 
 // Safe wrapper: returns a guaranteed valid group (defaults unknown to OCBC for legacy data)
 function _bankToGroupSafe(bank, forceGroup) {
-  var g = bankToGroup(bank, forceGroup);
+  var g = null;
+  try { g = bankToGroup(bank, forceGroup); } catch(e){}
   return g || 'OCBC';
 }
 
@@ -3175,12 +3330,26 @@ function _chartChk(list){
   });
   return { n:(list||[]).length, s:sum };
 }
+// PERF (2026-12-22): every edit used to JSON.parse + JSON.stringify the WHOLE year of charts
+// (~5MB → ~450ms per tap on a tablet). This private cache keeps the parsed list plus each chart's
+// serialized text; an edit re-serializes ONLY the chart it touched and joins the rest. The cache is
+// keyed by the exact stored string, so any other writer (sync merge, history edit…) invalidates it.
+// The parsed objects never leave this function's scope (callers can't mutate them behind its back).
+var _pcCache = { raw:null, arr:null, parts:null };
+function _pcLoad(){
+  var raw = localStorage.getItem(CHARTS_KEY)||'[]';
+  if(_pcCache.raw !== null && raw === _pcCache.raw) return _pcCache;
+  var arr = JSON.parse(raw); if(!Array.isArray(arr)) arr = [];
+  _pcCache = { raw:raw, arr:arr, parts:arr.map(function(c){ return JSON.stringify(c); }) };
+  return _pcCache;
+}
 function _persistCurrentChart(){
   try {
     var name = currentChartName || _todayDateStr();
     // The chart's BUSINESS DAY: from the bound name, else today. Immutable once set.
     var day = _cdNameDayKey(name) || _dayKey();
-    var charts = JSON.parse(localStorage.getItem(CHARTS_KEY)||'[]');
+    var pc = _pcLoad();
+    var charts = pc.arr;
     var idx = -1;
     if(currentChartId!=null) idx = charts.findIndex(function(c){ return c && String(c.id)===String(currentChartId); });
     if(idx < 0) idx = charts.findIndex(function(c){ return c && _chartDay(c)===day; });
@@ -3193,6 +3362,10 @@ function _persistCurrentChart(){
       // Only update rates when we actually have some (never wipe good rates with empty).
       if(rsnap.sgd||rsnap.thb||rsnap.idr||rsnap.sgdThb||rsnap.sgdIdr) charts[idx].rates = rsnap;
       if(currentChartId==null) _setCurrentChart(charts[idx].id, charts[idx].name);
+      pc.parts[idx] = JSON.stringify(charts[idx]);
+      var raw1 = '[' + pc.parts.join(',') + ']';
+      if(safeSetItem(CHARTS_KEY, raw1)) pc.raw = raw1; else _pcCache.raw = null;
+      return;
     } else {
       var nc = { id:(currentChartId!=null?currentChartId:Date.now()), day:day, name:_dayToName(day), date:new Date().toISOString(),
                  entries:JSON.parse(JSON.stringify(entries)), chk:_chartChk(entries), rates:rsnap };
@@ -3201,8 +3374,9 @@ function _persistCurrentChart(){
       if(charts.length>365){ var oi=0, ok='9999'; charts.forEach(function(c,i){ var d=_chartDay(c); if(d<ok){ok=d;oi=i;} }); charts.splice(oi,1); }
       _setCurrentChart(nc.id, nc.name);
     }
+    _pcCache.raw = null;                       // structural change → rebuild the cache next time
     safeSetItem(CHARTS_KEY, JSON.stringify(charts));
-  } catch(e){ console.warn('_persistCurrentChart failed:', e); }
+  } catch(e){ _pcCache.raw = null; console.warn('_persistCurrentChart failed:', e); }
 }
 
 // Tablet anti-misfire: a quick-alloc button (.qa-btn) must only fire on a real TAP.
@@ -3278,7 +3452,32 @@ function saveEntries(skipSnapshot){
   // receipt automatically. Any code path that persists via saveEntries is covered — no per-path
   // wiring to forget (forgetting was the root of every past false "ghost" kill).
   try {
-    var _prevStored = _rowSigMap(JSON.parse(localStorage.getItem(ENTRIES_KEY)||'[]'));
+    var _prevArr = JSON.parse(localStorage.getItem(ENTRIES_KEY)||'[]');
+    var _prevStored = _rowSigMap(_prevArr);
+    // CONFLICT CLOCK (2026-12-22): cross-device merge keeps the copy with the newer updatedAt. Paths
+    // that change a row without stamping it (UNDO/REDO restore an OLD copy with its OLD updatedAt)
+    // lost to the stale copy still on Drive → "I undid it and it came back". Stamp every row whose
+    // content differs from what was persisted, unless the caller just stamped it itself.
+    try {
+      var _noTs=function(k,v){ return (k==='updatedAt'||k==='_ft')?undefined:v; };
+      var _pc={}, _po={}; (_prevArr||[]).forEach(function(e){ if(e&&e._id){ _pc[e._id]=JSON.stringify(e,_noTs); _po[e._id]=e; } });
+      var _now=Date.now();
+      (entries||[]).forEach(function(e){
+        if(!e||!e._id) return;
+        var pc=_pc[e._id];
+        if(pc!==undefined && pc===JSON.stringify(e,_noTs)) return;          // unchanged
+        if(!(e.updatedAt && e.updatedAt > _now-2000)) e.updatedAt=_now;      // changed, not freshly stamped
+        // PER-FIELD clock: record WHICH fields changed, so a merge with the other device's copy keeps
+        // both people's edits (PC types ACT while the tablet types YES on the same row).
+        var po=_po[e._id]; if(!po) return;                                  // brand-new row: updatedAt covers it
+        var ft=e._ft ? Object.assign({}, e._ft) : {}, any=false;
+        Object.keys(Object.assign({}, po, e)).forEach(function(k){
+          if(k==='_id'||k==='updatedAt'||k==='_ft') return;
+          if(JSON.stringify(po[k])!==JSON.stringify(e[k])){ ft[k]=_now; any=true; }
+        });
+        if(any) e._ft=ft;
+      });
+    } catch(_){}
     var _d = _diffIds(_prevStored, entries);
     if(_d.ids.length){
       var lbl = (_pendingOpLabel && (Date.now()-_pendingOpLabel.t) < 3000) ? _pendingOpLabel.op : 'save';
@@ -3376,6 +3575,7 @@ function saveLocalSnapshot(){
 var _saveLocalSnapshotDebounced = debounce(function(){ try{ saveLocalSnapshot(); }catch(e){} }, 1200);
 function saveCustomers(){
   safeSetItem(MASTER_LIST_KEY, JSON.stringify(customers));
+  try { localStorage.setItem('mg_customers_at', String(Date.now())); } catch(e){}   // list edit clock (sync: newer wins)
   localStorage.setItem('mg_last_write', Date.now().toString());
   _pushToDrive();
 }
@@ -3468,6 +3668,8 @@ function saveRatesSGD(){
   // (not an op-log entry per key). Without this the ghost-rate rule reverted the user's FIRST
   // manual rate input as "rates changed with no explanation".
   try { localStorage.setItem('mg_rates_edit_at', String(Date.now())); } catch(e){}
+  rates.editedAt = Date.now();      // rate edit clock (sync: newer wins — a stale device can't overwrite it)
+  safeSetItem(RATES_KEY, JSON.stringify(rates));
   _saveRatesToTodayChart();   // bind the day's rate to today's chart (survives daily clear)
   _pushToDrive();
   updateRatesTodayLabel();
@@ -5024,7 +5226,7 @@ function finalConfirm(){
   const c=modalState.finalCustomer||modalState.customer;
   if(!c){ alert('Error: missing customer data'); return; }
   // Respect customer's saved group override
-  var grp = (c.group && ['THB','RP','MBB','PBB','AMB','HLB','RHB','OCBC','CIMB','UOB','HSBC'].includes(c.group))
+  var grp = (c.group && BANK_GROUPS.indexOf(c.group) >= 0)   // dynamic groups (user-created) count too
     ? c.group
     : _bankToGroupSafe(c.bank, modalState.forceGroup);
   const isRP=grp==='RP';
@@ -5627,7 +5829,7 @@ function _cdBuildItems(filterChartId){
       if(!info) return;                                  // settled → skip
       items.push({
         entry: e, entryIdx: eIdx, entryId: e._id || null, sig: _cdSig(e),
-        chartId: c.id, chartName: c.name || '', chartDate: c.date || '', info: info
+        chartId: c.id, chartName: c.name || '', chartDate: c.date || '', chartDay: _chartDay(c), info: info
       });
     });
   });
@@ -5852,9 +6054,7 @@ function confirmCD(){
   var added = selectedItems.map(function(it, iIdx){
     var src = it.entry;
     var info = it.info;
-    var srcDateLabel = '';
-    try { srcDateLabel = new Date(it.chartDate).toLocaleDateString('en-MY',{day:'numeric',month:'numeric'}); }
-    catch(_){ srcDateLabel = yesterday; }
+    var srcDateLabel = it.chartDay ? _cdDayLabel(it.chartDay) : yesterday;   // business day, never c.date
 
     var baseName = (src.name||'').replace(/\s*\[C\/D fr [^\]]+\]/g,'').trim();
     var newEntry = {
@@ -5872,7 +6072,7 @@ function confirmCD(){
       // If this entry is later deleted/cleared, the source auto-reappears in C/D.
       cdManual: true,   // operator chose this in the C/D modal — fresh-carry enforcement must never strip it
       cdSource: { id: src._id || null, sig: _cdSig(src), srcKey: _cdCustAmtKey(src),
-                  srcDay: (typeof _cdNameDayKey==='function' ? _cdNameDayKey(it.chartName) : ''),
+                  srcDay: it.chartDay || '',
                   chartId: it.chartId, date: it.chartDate },
       act: 0, yes: 0, hs: 0, cash: 0, btHeng: 0
     };
@@ -5989,7 +6189,8 @@ function _autoCarryCD(force){
       }
     }
     var items = (typeof _cdBuildItems === 'function') ? _cdBuildItems(null) : [];
-    items = items.filter(function(it){ var dk=''; try{ dk=_dayKey(it.chartDate); }catch(_){}; return dk && dk>=startKey; });
+    // Source BUSINESS day (c.day) — never c.date, which is "last edited" (editing yesterday today made it today).
+    items = items.filter(function(it){ var dk=it.chartDay||''; return dk && dk>=startKey; });
     if(!items.length) return;   // nothing outstanding to carry (or everything already in today)
 
     // ── Anomaly guard: we now read ONLY the previous day, so the old "accumulated 100+" can't
@@ -6006,9 +6207,7 @@ function _autoCarryCD(force){
 
     var added = items.map(function(it, iIdx){
       var src = it.entry, info = it.info;
-      var srcDateLabel = '';
-      try { srcDateLabel = new Date(it.chartDate).toLocaleDateString('en-MY',{day:'numeric',month:'numeric'}); }
-      catch(_){ srcDateLabel = new Date(Date.now()-86400000).toLocaleDateString('en-MY',{day:'numeric',month:'numeric'}); }
+      var srcDateLabel = _cdDayLabel(it.chartDay);
       var baseName = (src.name||'').replace(/\s*\[C\/D fr [^\]]+\]/g,'').trim();
       var ne = {
         _id: (typeof _genId==='function'? _genId() : ('e'+Date.now()+'_'+iIdx+'_'+Math.random().toString(36).slice(2,5))),
@@ -6018,7 +6217,7 @@ function _autoCarryCD(force){
         currency: src.currency || (src.group==='RP'?'IDR':src.group==='THB'?'THB':'RM'),
         amount: info.remaining, isCD: true, cdLive: true,
         cdSource: { id: src._id || null, sig: _cdSig(src), srcKey: _cdCustAmtKey(src),
-                  srcDay: (typeof _cdNameDayKey==='function' ? _cdNameDayKey(it.chartName) : ''),
+                  srcDay: it.chartDay || '',
                   chartId: it.chartId, date: it.chartDate },
         act:0, yes:0, hs:0, cash:0, btHeng:0
       };
@@ -6039,52 +6238,13 @@ function _autoCarryCD(force){
   } catch(e){ console.warn('_autoCarryCD failed:', e); }
 }
 
-// ── ONE-TIME FIX — repair today's WRONG auto-carries (from the duplicate-chart bug) ──
-// Removes today's freshly-carried (still unallocated) C/D rows, then re-runs the corrected
-// auto-carry so today gets the right set (genuinely-unfinished + overpaid). Keeps the
-// operator's manual entries and any carried row they already allocated. Once, date-bounded,
-// reversible (backs up first). Remove this function in a later release.
-function _cdRefixTodayV1(){
-  try {
-    if(localStorage.getItem('mg_cd_refix_v1')) return;
-    var todayKey = _dayKey();
-    if(todayKey > '2026-06-30'){ localStorage.setItem('mg_cd_refix_v1','expired'); return; }
-    var todayName = _todayDateStr();
-    if(currentChartName && currentChartName.trim() !== todayName) return;   // not while viewing history
-    var ent = JSON.parse(localStorage.getItem(ENTRIES_KEY)||'[]');
-    if(!Array.isArray(ent)){ localStorage.setItem('mg_cd_refix_v1','done'); return; }
-    // wrong carries = carried rows still UNALLOCATED (operator hasn't touched them)
-    function isFreshCarry(e){ return e && e.isCD && e.cdSource && (typeof _cdAllocSum==='function' ? _cdAllocSum(e)===0 : ((e.act||0)+(e.yes||0)+(e.hs||0)+(e.cash||0)+(e.btHeng||0))===0); }
-    var wrong = ent.filter(isFreshCarry);
-    // back up first
-    try {
-      var bk = JSON.parse(localStorage.getItem('mg_overwrite_backups')||'[]');
-      bk.unshift({ ts:Date.now(), replacedAt:new Date().toISOString(),
-        original:{ id:'cdrefix_'+Date.now(), name:'CD错带入修复前备份', date:new Date().toISOString(),
-                   entries:ent } });
-      localStorage.setItem('mg_overwrite_backups', JSON.stringify(bk.slice(0,5)));
-    } catch(e){}
-    entries = ent.filter(function(e){ return !isFreshCarry(e); });   // keep manual + already-worked carries
-    if(wrong.length && typeof _addTombstones==='function') _addTombstones(wrong.map(function(e){ return e._id; }).filter(Boolean));
-    safeSetItem(ENTRIES_KEY, JSON.stringify(entries));
-    if(typeof _bumpAction==='function') _bumpAction();
-    if(typeof _persistCurrentChart==='function') _persistCurrentChart();
-    localStorage.setItem('mg_cd_refix_v1','done');
-    // re-run the CORRECTED auto-carry (canonical charts) → right set only
-    localStorage.removeItem('mg_autocarry_date');
-    if(typeof _autoCarryCD==='function') _autoCarryCD(true);
-    if(typeof renderAll==='function') renderAll();
-    if(typeof updateCDBadge==='function') updateCDBadge();
-    if(wrong.length && typeof _showSuccessToast==='function') _showSuccessToast('已修复今天的 C/D：清掉 '+wrong.length+' 笔错带入，按正确版本重新带入');
-  } catch(e){ console.warn('_cdRefixTodayV1 failed:', e); }
-}
 
-// ── ONE-TIME CLEANUP — collapse duplicate / "(恢复)" charts into ONE chart per DAY. Uses the
-// SAME merge as cross-device sync (union entries by _id → NO row is ever dropped), so it's
-// data-safe. Backs up the full chart list first. Tidies history + speeds things up. ──
-// ── ONE-TIME cleanup — remove "self-carry" rows: carried-in rows tagged "[C/D fr <today>]"
-// (the prev-day-by-c.date bug carried today's own leftovers back into today). Only removes rows
-// whose source day == today; genuine "[C/D fr yesterday]" carries are kept. Backed up first. ──
+// "d/m" label for a business-day key (the [C/D fr d/m] tag). Built from the DAY KEY — never c.date.
+function _cdDayLabel(dayKey){
+  var m=String(dayKey||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(!m){ var y=new Date(Date.now()-86400000); return y.getDate()+'/'+(y.getMonth()+1); }
+  return (+m[3])+'/'+(+m[2]);
+}
 // A carried row's source day: prefer the stamped cdSource.srcDay; legacy rows fall back to
 // parsing the "[C/D fr d/m]" name tag (year inferred; a parsed day in the future = last year).
 function _cdRowSrcDay(e){
@@ -6160,6 +6320,50 @@ function _cdEnforceFreshCarries(){
   } catch(e){ console.warn('_cdEnforceFreshCarries failed:', e); }
 }
 
+// SOURCE RECONCILE (2026-12-22, R1) — auto-carry uses THIS device's view of yesterday. If the other
+// device's settlement of yesterday arrives AFTER we carried, nothing used to re-check the carry:
+// the wrong C/D stayed and spread. Now, after every sync/open: an UNTOUCHED auto-carry whose source
+// is now settled is removed (tombstoned); if the source is only partly paid, the carry's amount
+// follows the source's remaining. Rows someone already allocated on are never changed — only flagged.
+var _cdSrcWarned = {};
+function _cdReconcileCarriesWithSources(){
+  try{
+    if(!Array.isArray(entries)) return;
+    var tk=_dayKey();
+    if(currentChartName && (_cdNameDayKey(currentChartName)||tk) !== tk) return;
+    if(typeof _mgBusy==='function' && _mgBusy()) return;
+    var cand = entries.filter(function(e){ return e && e.isCD && e.cdLive && !e.cdManual && !e.cdMerged && e.cdSource && e.cdSource.id; });
+    if(!cand.length) return;
+    var byId={};
+    _cdCanonicalCharts().forEach(function(c){ var d=_chartDay(c); if(!d || d>=tk) return;
+      (c.entries||[]).forEach(function(e){ if(e&&e._id) byId[e._id]=e; }); });
+    var drop=[], changed=0, warn=[];
+    cand.forEach(function(e){
+      var src=byId[e.cdSource.id]; if(!src) return;              // source not visible here → leave it
+      var info=_cdComputeUnalloc(src);
+      var worked=_cdAllocSum(e)!==0;
+      if(!info){ if(worked){ if(!_cdSrcWarned[e._id]){ _cdSrcWarned[e._id]=1; warn.push(e); } } else drop.push(e); return; }
+      if(worked || info.isSGDPending) return;
+      if(Math.abs((e.amount||0)-info.remaining) > 0.005){
+        e.amount=info.remaining; _cdRecalcRm(e, rates); e.updatedAt=Date.now(); changed++;
+      }
+    });
+    if(drop.length){
+      var ids=drop.map(function(e){ return e._id; }).filter(Boolean);
+      if(typeof _addTombstones==='function') _addTombstones(ids);
+      var wid={}; ids.forEach(function(i){ wid[i]=1; });
+      entries=entries.filter(function(e){ return !(e&&e._id&&wid[e._id]); });
+    }
+    if(drop.length||changed){
+      if(typeof _logOp==='function') _logOp('cd_src_sync','来源已更新:清掉 '+drop.length+' 条已结清的带入,调整 '+changed+' 条金额');
+      saveEntries(); if(typeof renderAll==='function') renderAll();
+      if(typeof _showSuccessToast==='function') _showSuccessToast('C/D 已按昨天最新结果更新:清掉 '+drop.length+' 笔已结清、调整 '+changed+' 笔金额');
+    }
+    if(warn.length && typeof _showWarnToast==='function')
+      _showWarnToast('⚠️ 请核对:'+warn.map(function(e){ return _stripCDTag(e.name||''); }).slice(0,3).join('、')+' 的来源昨天已结清,但今天带入的这笔已经有分配');
+  }catch(e){ console.warn('_cdReconcileCarriesWithSources failed:', e); }
+}
+
 // CROSS-DEVICE DELETE CONVERGENCE — if a carried row's SOURCE was dismissed (someone deleted that
 // row on ANY device; the dismissal syncs via mg_cd_dismissed), remove it here too. Safety line:
 // only if the row is UNTOUCHED (no allocations) — never destroy work someone already did on it.
@@ -6195,11 +6399,11 @@ function _cdRemoveSelfCarryV1(){
   try{
     if(!Array.isArray(entries)) return;
     if(currentChartName && (_cdNameDayKey(currentChartName)||_dayKey()) !== _dayKey()) return;   // only while on today (parsed day)
-    var now=new Date(), td=now.getDate(), tm=now.getMonth()+1;
+    var tk=_dayKey();
     var wrong=entries.filter(function(e){
       if(!e||!e.isCD||!e.name) return false;
-      var m=String(e.name).match(/\[C\/D fr\s*(\d{1,2})\/(\d{1,2})/);
-      return m && (+m[1]===td) && (+m[2]===tm);   // carried "from today" = self-carry (invalid)
+      // Source day: stamped cdSource.srcDay first (business day), legacy rows fall back to the name tag.
+      return _cdRowSrcDay(e) === tk;              // carried "from today" = self-carry (invalid)
     });
     if(!wrong.length) return;
     var firstTime = !localStorage.getItem('mg_selfcarry_backed');
@@ -6217,150 +6421,9 @@ function _cdRemoveSelfCarryV1(){
   }catch(e){ console.warn('_cdRemoveSelfCarryV1 failed:', e); }
 }
 
-// ── ONE-TIME (2026-06-28 only) — today was reconciled BY HAND on all devices after the
-// junk-chart mis-carry. Block ALL auto/forced carry-in for today so nothing pollutes the
-// manual fix, and make sure CD starts no later than today so TOMORROW carries today's real
-// outstanding. From 2026-06-29 on, auto-carry runs normally (now reading the clean view). ──
-function _cdSuppressTodayV1(){
-  try{
-    if(localStorage.getItem('mg_cd_suppress_today_v1')) return;
-    var todayKey = _dayKey();
-    if(todayKey !== '2026-06-28'){ localStorage.setItem('mg_cd_suppress_today_v1','na'); return; }  // only the hand-fixed day
-    localStorage.setItem('mg_autocarry_date', todayKey);                 // block normal auto-carry today
-    // Neutralise the older one-time FORCE-carry fixes so they can't write into today either.
-    localStorage.setItem('mg_cd_fix_v1',    localStorage.getItem('mg_cd_fix_v1')    || 'suppressed');
-    localStorage.setItem('mg_fresh_start_v1', localStorage.getItem('mg_fresh_start_v1') || 'suppressed');
-    localStorage.setItem('mg_cd_refix_v1',  localStorage.getItem('mg_cd_refix_v1')  || 'suppressed');
-    // CD start must be <= today so tomorrow can carry today's outstanding.
-    var start = localStorage.getItem('mg_cd_live_start');
-    if((!start || start > todayKey) && typeof _setCdLiveStart === 'function') _setCdLiveStart(todayKey);
-    localStorage.setItem('mg_cd_suppress_today_v1','done');
-  }catch(e){ console.warn('_cdSuppressTodayV1 failed:', e); }
-}
 
-function _cdDedupeChartsV1(){
-  try{
-    if(localStorage.getItem('mg_cd_dedupe_v1')) return;
-    var todayKey = _dayKey();
-    if(todayKey > '2026-07-31'){ localStorage.setItem('mg_cd_dedupe_v1','expired'); return; }
-    var raw = localStorage.getItem(CHARTS_KEY)||'[]';
-    var orig; try{ orig = JSON.parse(raw); }catch(e){ localStorage.setItem('mg_cd_dedupe_v1','done'); return; }
-    if(!Array.isArray(orig) || orig.length === 0){ localStorage.setItem('mg_cd_dedupe_v1','done'); return; }
-    var merged = _mergeChartLists(orig, []);   // collapse same-day copies, union entries (no loss)
-    if(!Array.isArray(merged) || merged.length >= orig.length){ localStorage.setItem('mg_cd_dedupe_v1','done'); return; }  // nothing duplicated
-    try {
-      var bk = JSON.parse(localStorage.getItem('mg_overwrite_backups')||'[]');
-      bk.unshift({ ts: Date.now(), replacedAt: new Date().toISOString(), reason: 'dedupe_charts_v1',
-                   original: { id:'dedupe_'+Date.now(), name:'重复表清理前备份', date:new Date().toISOString(),
-                               entries:(JSON.parse(localStorage.getItem(ENTRIES_KEY)||'[]')||[]) } });
-      localStorage.setItem('mg_overwrite_backups', JSON.stringify(bk.slice(0,5)));
-    } catch(e){}
-    safeSetItem(CHARTS_KEY, JSON.stringify(merged));
-    localStorage.setItem('mg_cd_dedupe_v1','done');
-    if(typeof _reconcileLiveToTodayChart === 'function') _reconcileLiveToTodayChart(merged);
-    if(typeof _bumpAction === 'function') _bumpAction();
-    if(typeof renderAll === 'function') renderAll();
-    if(typeof updateCDBadge === 'function') updateCDBadge();
-    if(typeof _showSuccessToast === 'function') _showSuccessToast('已合并重复表格（'+orig.length+'→'+merged.length+' 张），数据更干净');
-  } catch(e){ console.warn('_cdDedupeChartsV1 failed:', e); }
-}
 
-// ── ONE-TIME FIX (v1) — clean today's wrongly carried-in C/D and restart C/D tomorrow ──
-// The CD live-start was mistakenly set to today, so yesterday's C/D got carried (and
-// duplicated) into today. This runs ONCE per device, only within a short date window, and
-// is fully reversible (backs up first). Remove this function in a later release.
-function _cdFixV1(){
-  try {
-    if(localStorage.getItem('mg_cd_fix_v1')) return;                 // already done on this device
-    var todayKey = _dayKey();   // LOCAL business day
-    if(todayKey > '2026-06-30'){ localStorage.setItem('mg_cd_fix_v1','expired'); return; }  // safety bound
-    var todayName = _todayDateStr();
-    var ent = JSON.parse(localStorage.getItem(ENTRIES_KEY)||'[]');
-    var charts = JSON.parse(localStorage.getItem(CHARTS_KEY)||'[]');
-    function carried(e){ return e && e.isCD && e.cdSource; }
-    var removedIds = (Array.isArray(ent)?ent:[]).filter(carried).map(function(e){ return e._id; });
 
-    // 1) back up current state (recoverable via 数据恢复)
-    try {
-      var bk = JSON.parse(localStorage.getItem('mg_overwrite_backups')||'[]');
-      bk.unshift({ ts:Date.now(), replacedAt:new Date().toISOString(),
-        original:{ id:'cdfix_'+Date.now(), name:'CD污染清理前备份', date:new Date().toISOString(),
-                   entries:(Array.isArray(ent)?ent:[]), charts:(Array.isArray(charts)?charts:[]) } });
-      localStorage.setItem('mg_overwrite_backups', JSON.stringify(bk.slice(0,14)));
-    } catch(e){}
-
-    // 2) drop carried rows from the live working set (today's real new customers are kept)
-    if(Array.isArray(ent)){
-      entries = ent.filter(function(e){ return !carried(e); });
-    }
-    // 3) drop them from today's chart too
-    if(Array.isArray(charts)){
-      charts.forEach(function(c){ if(c && _chartDay(c)===_dayKey() && Array.isArray(c.entries)) c.entries = c.entries.filter(function(e){ return !carried(e); }); });
-      safeSetItem(CHARTS_KEY, JSON.stringify(charts));
-    }
-    // 4) tombstone removed ids so sync won't bring them back on other devices
-    if(removedIds.length && typeof _addTombstones==='function') _addTombstones(removedIds);
-
-    // 5) C/D starts TOMORROW; don't auto-carry again today
-    var tomorrow = _dayKey(Date.now()+86400000);   // LOCAL tomorrow
-    _setCdLiveStart(tomorrow);
-    localStorage.setItem('mg_autocarry_date', todayKey);
-    localStorage.setItem('mg_cd_fix_v1', new Date().toISOString());
-
-    // 6) persist + tell the watchdog this was legitimate
-    if(typeof _bumpAction==='function') _bumpAction();
-    if(typeof saveEntries==='function') saveEntries();
-    if(typeof renderAll==='function') renderAll();
-    if(typeof updateCDBadge==='function') updateCDBadge();
-    if(removedIds.length && typeof _showSuccessToast==='function') _showSuccessToast('已清理今天误带入的 C/D '+removedIds.length+' 条，C/D 从明天开始');
-  } catch(e){ console.warn('_cdFixV1 failed:', e); }
-}
-
-// ── ONE-TIME FRESH START (v1) — wipe today clean and restart C/D from today ──
-// The whole-wipe mis-restore corrupted today (it showed yesterday's data). User chose a
-// clean slate for today. Runs ONCE per device, date-bounded, fully reversible (backs up
-// first). Removes today's live rows (tombstoned so they don't sync back), empties today's
-// chart, and points C/D start at today so NO polluted past is ever carried forward.
-function _freshStartV1(){
-  try {
-    if(localStorage.getItem('mg_fresh_start_v1')) return;
-    var todayKey = _dayKey();   // LOCAL business day (so CD start = local today, excludes 22/6)
-    if(todayKey > '2026-06-30'){ localStorage.setItem('mg_fresh_start_v1','expired'); return; }
-    var tn = _todayDateStr();
-    var ent = JSON.parse(localStorage.getItem(ENTRIES_KEY)||'[]');
-    var charts = JSON.parse(localStorage.getItem(CHARTS_KEY)||'[]');
-    // 1) back up current state (recoverable via 数据恢复)
-    try {
-      var bk = JSON.parse(localStorage.getItem('mg_overwrite_backups')||'[]');
-      bk.unshift({ ts:Date.now(), replacedAt:new Date().toISOString(),
-        original:{ id:'fresh_'+Date.now(), name:'全新开始前备份', date:new Date().toISOString(),
-                   entries:(Array.isArray(ent)?ent:[]), charts:(Array.isArray(charts)?charts:[]) } });
-      localStorage.setItem('mg_overwrite_backups', JSON.stringify(bk.slice(0,14)));
-    } catch(e){}
-    // 2) tombstone the stray live rows so sync won't bring them back
-    if(Array.isArray(ent) && ent.length && typeof _addTombstones==='function') _addTombstones(ent.map(function(e){ return e && e._id; }).filter(Boolean));
-    // 3) empty live + today's chart, bind to the empty today chart
-    entries = [];
-    var t = Array.isArray(charts) ? charts.find(function(c){ return c && c.name && c.name.trim()===tn; }) : null;
-    if(t){ t.entries=[]; t.date=new Date().toISOString(); }
-    else { t={ id:Date.now(), name:tn, date:new Date().toISOString(), entries:[], rates:{} }; charts.unshift(t); }
-    safeSetItem(CHARTS_KEY, JSON.stringify(charts));
-    safeSetItem(ENTRIES_KEY, '[]');
-    if(typeof _setCurrentChart==='function') _setCurrentChart(t.id, tn);
-    localStorage.setItem('mg_last_active_chart_date', todayKey);
-    // 4) C/D restarts from today; never carry the polluted past
-    _setCdLiveStart(todayKey);
-    localStorage.setItem('mg_autocarry_date', todayKey);
-    // 5) mark legitimate so the watchdog won't fight it; clear stale last-good
-    if(typeof _logOp==='function') _logOp('clear','全新开始：清空今日');
-    if(typeof _bumpAction==='function') _bumpAction();
-    try { localStorage.removeItem('mg_audit_lastgood'); } catch(e){}
-    localStorage.setItem('mg_fresh_start_v1', new Date().toISOString());
-    if(typeof renderAll==='function') renderAll();
-    if(typeof updateCDBadge==='function') updateCDBadge();
-    if(typeof _showSuccessToast==='function') _showSuccessToast('今天已全新开始（已备份），C/D 从今天起算，不带入过往');
-  } catch(e){ console.warn('_freshStartV1 failed:', e); }
-}
 
 // ── C/D reconciliation: compare each carried entry against its source's remaining ──
 function _fmtByGroup(group, currency, amt){
@@ -6619,7 +6682,7 @@ function _doSaveChart(name, overwriteId){
   // Force immediate push on Save (bypass debounce)
   if(_syncEnabled && _gdriveToken){
     setSyncStatus('saving');
-    var snap = JSON.stringify(buildSnapshot());
+    var snap = _snapshotBody();
     var doImmediatePush = function(fid){
       if(!fid) return _pushToDrive();
       fetch('https://www.googleapis.com/upload/drive/v3/files/'+fid+'?uploadType=media',{
@@ -7165,10 +7228,8 @@ function _applyMasterListSyncToEntries(diffs){
   _showSyncToast(updated);
 }
 
-// Helper: get group from bank name safely
-function _bankToGroupSafe(bank){
-  try { return bankToGroup(bank); } catch(e){ return ''; }
-}
+// (2026-12-22) A 2nd _bankToGroupSafe(bank) used to live here. Being declared later it OVERRODE the
+// real one (bank, forceGroup) app-wide → the OCBC "SG(RP)" choice was silently dropped (rows landed in OCBC).
 
 function _showSyncToast(count){
   var old = document.getElementById('master-sync-toast');
@@ -7618,7 +7679,7 @@ function exportPDF(printMode, srcEntries, dateLabel){
   const gRM=srcE.filter(e=>e.group!=='RP').reduce((s,e)=>s+(e.rmAmount||0),0);
   const win=window.open('','_blank');
   win.document.write(`<!DOCTYPE html>
-<!-- MG Fishery Contra System v20261222180405 --><html><head><meta charset="UTF-8"><title>Contra ${ds}</title>
+<!-- MG Fishery Contra System v20261222204534 --><html><head><meta charset="UTF-8"><title>Contra ${ds}</title>
 <style>
 body{font-family:Arial,sans-serif;font-size:9pt;margin:12px;color:#000}
 h3{font-size:12pt;margin-bottom:2px}
@@ -8230,27 +8291,7 @@ function _chartDay(c){
   try { return _dayKey(c.date); } catch(e){ return ''; }
 }
 
-// ─── ONE-TIME CLEANUP: Remove all CD deletion markers from a previous buggy version ───
-// (The previous version marked items as deleted permanently when user IMPORTED a CD,
-//  causing all CD items to disappear after first use. This cleanup restores normal behavior.)
-function _cleanupCDDeletionMarkers(){
-  if(localStorage.getItem('mg_cd_cleanup_v2_done') === '1') return;
-  var keysToRemove = [];
-  for(var k in localStorage){
-    if(k.indexOf('mg_cd_deleted_') === 0){
-      keysToRemove.push(k);
-    }
-  }
-  keysToRemove.forEach(function(k){ localStorage.removeItem(k); });
-  localStorage.setItem('mg_cd_cleanup_v2_done', '1');
-  if(keysToRemove.length > 0){
-    console.log('Cleaned up ' + keysToRemove.length + ' CD deletion markers from previous version');
-  }
-}
 
-// ─── ONE-TIME CLEANUP: Remove SGD-pending entries wrongly stored as CD items ───
-// Previous bug: SGD-pending RP/THB entries (currency='SGD') were classified as
-// 'unallocated' and added to CD store. They shouldn't be there.
 // ─── ONE-TIME CLEANUP: Remove all legacy CD storage (v3 migration) ───
 // The new CD system computes CD live from charts, no separate store needed.
 // Wipe mg_cd_store and all mg_cd_deleted_* keys to start fresh.
@@ -8286,63 +8327,7 @@ function _migrateCDv3(){
   console.log('CD v3 migration complete — legacy CD storage cleared');
 }
 
-// ─── ONE-TIME CLEANUP: Remove all cdSkip flags (reset CD generation state) ───
-// Previous bugs may have left stale cdSkip=true on entries, causing them to be
-// permanently excluded from CD generation. Reset all flags so users can re-trigger CD.
-function _resetCDSkipFlags(){
-  if(localStorage.getItem('mg_cd_skip_reset_v2') === '1') return;
-  var cleared = 0;
-  // Clear from current entries
-  if(Array.isArray(entries)){
-    entries.forEach(function(e){
-      if(e && e.cdSkip){ delete e.cdSkip; cleared++; }
-    });
-    safeSetItem(ENTRIES_KEY, JSON.stringify(entries));
-  }
-  // Clear from all historical charts
-  try {
-    var charts = JSON.parse(localStorage.getItem(CHARTS_KEY)||'[]');
-    var changed = false;
-    charts.forEach(function(c){
-      if(Array.isArray(c.entries)){
-        c.entries.forEach(function(e){
-          if(e && e.cdSkip){ delete e.cdSkip; cleared++; changed = true; }
-        });
-      }
-    });
-    if(changed) safeSetItem(CHARTS_KEY, JSON.stringify(charts));
-  } catch(e){}
-  localStorage.setItem('mg_cd_skip_reset_v2', '1');
-  if(cleared > 0) console.log('Reset cdSkip flag on ' + cleared + ' entries');
-}
 
-// Cleanup: strip SGD-pending entries from CD store. Runs every time the store is read.
-// SGD-pending entries are awaiting rate conversion — they should NEVER appear in CD list.
-function _cleanupSGDPendingCDs(){
-  // Reset the one-time flag so this can run multiple times if needed
-  localStorage.removeItem('mg_cd_sgd_cleanup_v1');
-  var cleaned = 0;
-  try {
-    var allCD = JSON.parse(localStorage.getItem(CD_STORE_KEY)||'[]');
-    var changed = false;
-    allCD.forEach(function(g){
-      if(!Array.isArray(g.items)) return;
-      var origLen = g.items.length;
-      g.items = g.items.filter(function(it){
-        if(it && it.currency === 'SGD') return false;  // any SGD entry
-        if(it && it.sgdPending) return false;
-        return true;
-      });
-      if(g.items.length !== origLen){
-        cleaned += (origLen - g.items.length);
-        changed = true;
-      }
-    });
-    allCD = allCD.filter(function(g){ return g.items && g.items.length > 0; });
-    if(changed) safeSetItem(CD_STORE_KEY, JSON.stringify(allCD));
-  } catch(e){ console.warn('SGD-pending CD cleanup failed:', e); }
-  if(cleaned > 0) console.log('Removed ' + cleaned + ' SGD-pending entries from CD store');
-}
 
 // ─── ONE-TIME CLEANUP: Backfill raw sgdThb/sgdIdr in historical charts ───
 // Old saved charts may have only sgd/thb/idr (derived rates) — recompute raw rates
@@ -8725,6 +8710,18 @@ function _checkDailyChartRotation(){
   if(typeof renderAll === 'function') renderAll();
   // New today chart is ready → auto-carry all outstanding C/D so nothing is missed.
   if(typeof _autoCarryCD === 'function') setTimeout(function(){ _autoCarryCD(); }, 300);
+}
+
+function _dayWatch(){
+  try {
+    var tk=_dayKey(), last=localStorage.getItem('mg_last_active_chart_date')||'';
+    if(!last || last===tk) return;
+    if(typeof _historyView!=='undefined' && _historyView) return;           // reviewing history
+    var cur=_cdNameDayKey(currentChartName||'')||'';
+    if(cur && cur!==last) return;                                           // deliberately on another day
+    if(typeof _mgBusy==='function' && _mgBusy()) return;                    // mid-typing → next tick
+    _checkDailyChartRotation();
+  } catch(e){ console.warn('_dayWatch failed:', e); }
 }
 
 // Show one-time toast each day reminding user to enter today's rates
@@ -9893,20 +9890,6 @@ function checkDuplicate(name, owner, group, entry, onSkip){
 // ======================================================
 // FEATURE: C/D AUTO PROMPT ON OPEN
 // ======================================================
-function checkCDOnOpen(){
-  var allCD = JSON.parse(localStorage.getItem(CD_STORE_KEY)||'[]');
-  // Only count items that have actual data
-  var total = allCD.reduce(function(s,g){ 
-    if(!g.items||!Array.isArray(g.items)) return s;
-    return s + g.items.filter(function(it){ return it && it.name; }).length;
-  },0);
-  if(!total) return;
-  if(confirm((isEng
-    ? total+' unfinished C/D items found from previous sessions. Import now?'
-    : '发现 '+total+' 条上次未完成的 C/D 记录，是否立即带入？'))){
-    openCDModal();
-  }
-}
 
 // ======================================================
 // FEATURE: BATCH DELETE
@@ -11027,13 +11010,7 @@ function batchDelete(){
   saveEntries(); renderAll();
 }
 
-function batchClear(){
-  exitBatchMode();
-  return;
-  document.querySelectorAll('.batch-cb').forEach(function(c){ c.checked=false; });
-  _batchSelected.clear();
-  document.getElementById('batch-bar').classList.add('hidden');
-}
+function batchClear(){ exitBatchMode(); }
 
 // ======================================================
 // FEATURE: KEYBOARD SHORTCUTS
@@ -11788,14 +11765,10 @@ function init(){
     if(typeof _storageDietV1 === 'function') _storageDietV1();          // one-time: shrink legacy backup bloat (frees quota)
     if(typeof _normalizeChartsV1 === 'function') _normalizeChartsV1();  // day-key migration/normalization (idempotent, BEFORE rotation)
     _checkDailyChartRotation();
-    if(typeof _cdSuppressTodayV1 === 'function') _cdSuppressTodayV1();  // one-time: protect today's hand-fixed records (no carry into today)
-    if(typeof _cdDedupeChartsV1 === 'function') _cdDedupeChartsV1();   // one-time: collapse duplicate/(恢复) charts (backed up)
-    if(typeof _cdFixV1 === 'function') _cdFixV1();   // one-time cleanup of today's wrongly-carried C/D
-    if(typeof _freshStartV1 === 'function') _freshStartV1();   // one-time clean slate for today (post-corruption)
-    if(typeof _cdRefixTodayV1 === 'function') _cdRefixTodayV1();   // one-time fix for today's wrong auto-carries
     if(typeof _cdRemoveSelfCarryV1 === 'function') _cdRemoveSelfCarryV1();   // remove "self-carry" rows (fr today)
     if(typeof _cdEnforceDismissals === 'function') _cdEnforceDismissals();   // apply other devices' deletions
     if(typeof _cdEnforceFreshCarries === 'function') _cdEnforceFreshCarries();  // strip stale-source carries (only last working day is valid)
+    if(typeof _cdReconcileCarriesWithSources === 'function') _cdReconcileCarriesWithSources();
     if(typeof _bootIntegrityV1 === 'function') setTimeout(_bootIntegrityV1, 1200);  // 开机体检(等清理跑完)
     _mgRotationDone = true;                          // today's chart is ready
     if(typeof _maybeAutoCarry === 'function'){
@@ -11824,11 +11797,15 @@ function init(){
       if(typeof _periodicSync === 'function') setTimeout(_periodicSync, 500); // quick catch-up pull
     }
   });
+  // DAY WATCH (2026-12-22) — rotation used to run only on open/login/sync, and the 20s sync skips
+  // when the loaded chart isn't today. A page left open overnight therefore STAYED on yesterday and
+  // the morning's new rows were written into yesterday's chart. Check the calendar every 30s.
+  setInterval(_dayWatch, 30000);
   // Push before page unload (catch browser close/refresh)
   window.addEventListener('beforeunload', function(){
     if(_syncEnabled && _gdriveToken && _syncPending){
       // Synchronous XHR as last resort (navigator.sendBeacon doesn't support auth headers)
-      var snap = JSON.stringify(buildSnapshot());
+      var snap = _snapshotBody();
       try {
         var xhr = new XMLHttpRequest();
         xhr.open('PATCH',
@@ -11842,7 +11819,7 @@ function init(){
   });
 }
 
-init();
+(window.__mgStoreReady||function(f){ f(); })(init);   // wait for the chart store (IndexedDB) to load
 // Prevent mousewheel on number inputs
 document.addEventListener('wheel',function(e){
   if(document.activeElement && document.activeElement.type==='number'){
